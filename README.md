@@ -1,0 +1,178 @@
+# Krikbuzz Live
+
+A real-time cricket match centre. A simulated T20 match bowls a ball every 2.5 seconds, forever.
+Every fan gets every ball within a second, a fan who loses network catches up without missing a
+ball, and the match comes with predictions, a leaderboard, fan chat and "Ask the match".
+
+**Live link:** `https://<your-domain>` · **Status page:** `https://<your-domain>/status`
+
+Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, and
+[docs/load-test-results.md](docs/load-test-results.md) for measured numbers.
+
+## Test logins
+
+| Role | Email | Password |
+| --- | --- | --- |
+| Fan | `fan@krikbuzz.live` | `fan-pass-123` |
+| Admin | `admin@krikbuzz.live` | set in `.env` (shared with graders separately) |
+
+Anyone can also sign up. Sign-up always creates a fan; a `role` sent by the client is ignored.
+
+## Feature status
+
+| Requirement | Status | Where |
+| --- | --- | --- |
+| M1 Auth and roles | Done. bcrypt, JWT bearer tokens, admin checked in the database; 5 wrong passwords in 10 minutes pause logins for that email and IP | `backend/app/auth.py` |
+| M2 Live feed | Done. Every delivery stored with seq; overs count legal balls; run rate correct to the ball | `cricket/engine.py`, `worker.py` |
+| M3 Realtime | Done. One send loop per connection; reconnect with `since` replays every missed ball, in order, before live ones | `hub.py`, `frontend/src/live/matchStore.ts` |
+| M4 Predictions | Done. Locked when the over starts (row lock), one per fan per over, scored 10/3/0, live leaderboard | `predictions.py` |
+| M5 Fan chat | Done. Realtime, 5 messages per 10 s (429), AI moderation with 422 | `chat.py`, `moderation.py` |
+| M6a AI commentary | Done. One line per ball from ball data only, checked, never blocks the feed | `commentary.py` |
+| M6b Ask the match | Done. Numbers from stored data only; refuses what the data cannot answer | `ask.py` |
+| M7 Product quality | Done. Broadcast-style score bug, mini scorecard (batters, bowler, partnership, last wicket), recent balls, full scorecard; phone tabs and a laptop layout with a right rail; loading, empty, error and offline states; keyboard tabs; screen reader announcements; dark mode. axe-core finds 0 problems on 22 views | `frontend/src` |
+| G1 Two instances + Redis | Done and tested, including killing the instance that bowls | `bus.py`, `docker-compose.yml` |
+| G2 Innings summary | Done. 3 highlights from the scorecard, reworded by AI when available | `summary.py` |
+| Bonus: PWA offline scorecard | Done. App opens offline and shows the saved score and scorecard | `frontend/public/sw.js` |
+| Bonus: Voice Ask | Done in browsers with speech recognition (Chrome, Edge, Safari) | `components/Ask.tsx` |
+| Bonus: Wicket alerts | Partly. Browser notification while the app is open in a background tab. Server push (Web Push) is not built | `App.tsx` |
+
+## Run it
+
+### Everything with Docker (closest to production)
+
+```bash
+cp .env.example .env        # set passwords, JWT_SECRET, DOMAIN, LLM_API_KEY
+docker compose up -d --build
+```
+
+This starts Postgres, Redis, two API instances (`api1`, `api2`) and Caddy, which serves HTTPS for
+`DOMAIN` and balances between the instances. Open `https://DOMAIN`.
+
+### For development
+
+Needs Python 3.12+, Node 22, Postgres 16 and (optionally) Redis.
+
+```bash
+createdb krikbuzz
+cd backend && pip install -r requirements-dev.txt
+uvicorn app.main:app --port 8000 --ws-per-message-deflate false   # API + simulator
+cd ../frontend && npm install && npm run dev                      # web app on :5173, proxies /api and /ws
+```
+
+Without `REDIS_URL` a single instance passes messages to itself. Without `LLM_API_KEY` everything
+works, with template commentary and rule-based Ask routing.
+
+### On Windows (PowerShell)
+
+Needs Python 3.12 to 3.14, Node 20 or newer, and PostgreSQL 16 from
+https://www.postgresql.org/download/windows/ (remember the password you give the `postgres` user).
+
+```powershell
+cd frontend
+npm install
+npm run build                     # the server serves this build
+cd ..\backend
+python -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+$env:PGPASSWORD = 'YOUR_POSTGRES_PASSWORD'      # single quotes, so PowerShell leaves $ and ` alone
+$env:DATABASE_URL = 'postgresql://postgres@localhost:5432/postgres'
+.venv\Scripts\python -m uvicorn app.main:app --port 8000 --ws-per-message-deflate false
+```
+
+Open http://localhost:8000. The match starts by itself. The password goes in `PGPASSWORD` rather than
+in the URL, so characters like `@`, `#` and `%` need no encoding.
+
+### Deploying on a server (for example Oracle Cloud Always Free)
+
+1. Create an Ubuntu VM, open ports 80 and 443 in the security list and in the VM firewall.
+2. Install Docker, clone this repo, `cp .env.example .env` and fill it in.
+3. Set `DOMAIN` to a name that points at the VM. Without your own domain,
+   `<ip-with-dashes>.sslip.io` (for example `129-146-10-20.sslip.io`) points at your IP, and Caddy
+   gets a certificate for it.
+4. `docker compose up -d --build`, then open `https://DOMAIN/status`.
+5. Everything restarts by itself after a reboot (`restart: unless-stopped`), and logs are capped
+   at 30 MB per service so the disk cannot fill before the deadline.
+
+The image also runs on any container host (Render, Railway, Fly) with an outside Postgres:
+set `DATABASE_URL`, and `REDIS_URL` if you run more than one instance.
+
+## Tests
+
+| What | Command | Count |
+| --- | --- | --- |
+| Rules, simulator, scorecard, AI guards, moderation | `cd backend && pytest tests/unit` | 577 |
+| Contract tests: a real server on a fresh database | `cd backend && pytest tests/contract` | 18 |
+| Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 18 |
+| Client ball checker, backoff and scorer's notation | `cd frontend && npm test` | 12 |
+| Fan-out load test | `python scripts/loadtest.py --url https://... --clients 50 --reconnect 0.2` | |
+| 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md) |
+
+The contract tests cover the exact endpoints of the brief, the 50-client fan-out within 1 s,
+reconnect replay, prediction locking under a race, chat 429 and 422, and Ask refusals. GitHub Actions
+runs them on every push (`.github/workflows/ci.yml`) and against the live site every hour
+(`live-check.yml`, needs the `BASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` secrets).
+
+## API
+
+| Method and path | Auth | Notes |
+| --- | --- | --- |
+| `GET /api/health` | | `{"status": "ok"}` |
+| `POST /api/auth/signup` `{email,password,name}` | | 201 `{token, user}`; 409 if the email exists |
+| `POST /api/auth/login` `{email,password}` | | `{token, user}`; 401 if wrong |
+| `GET /api/auth/me` | fan | |
+| `GET /api/matches` | | `{"matches": [...]}`, `demo` first |
+| `GET /api/matches/:id` | | match state and score |
+| `GET /api/matches/:id/balls?since=<seq>&limit=` | | `{"balls": [...], "latestSeq", "hasMore", "nextSince"}`, up to 2000 per page |
+| `GET /api/matches/:id/scorecard` | | batting, bowling, extras, fall of wickets, summaries |
+| `WS /ws?matchId=<id>&since=<seq>` | | `hello`, then every ball after `since` (`"type": "ball"`, increasing `seq`), then live |
+| `POST /api/matches/:id/predictions` `{innings, over, bucket}` | fan | 201; 409 already predicted; 423 over started; 400 bad bucket |
+| `GET /api/matches/:id/predictions/me` | fan | |
+| `GET /api/matches/:id/leaderboard` | optional | top 100 plus your own row |
+| `POST /api/matches/:id/chat` `{text}` | fan | 201; 422 blocked by moderation; 429 with `Retry-After` |
+| `GET /api/matches/:id/chat` | | last 50 messages |
+| `POST /api/matches/:id/ask` `{question}` | fan | `{"answer": "...", "asOf", "intent", "refused"}` |
+| `POST /api/matches/:id/simulate` `{balls}` | admin | bowls the next 1 to 36 balls now; 401 / 403 otherwise |
+| `GET /api/status` | | instances, leader, last ball age, AI calls today |
+
+Other WebSocket messages: `commentary` (a late AI line for a ball), `chat`, `over` (an over was
+scored), `innings_end`, `innings_start`, `match_start`, `summary`, `gap`, `ping`.
+
+### Decisions where the brief is open
+
+- **Over numbers.** `over` is 0-based in balls and predictions alike: ball `14.3` has `over: 14`,
+  which is the 15th over. The app shows it as "Over 15".
+- **Which overs can be predicted.** Any over that has not started, including second-innings overs
+  during the first innings. The app offers the next one.
+- **Innings ending mid-over.** That over is scored on its runs so far; overs never bowled become void.
+- **Wides and no-balls** are not legal balls. They carry the number of the next legal ball (`14.3`
+  then `14.3`), as printed commentary does.
+- **Replay limit.** REST pages through every ball. The WebSocket replays up to 2,000 missed balls;
+  further behind, it sends `{"type": "gap"}` and the app reloads the scorecard.
+- **Leaderboard** is per match and is not reset when the match loops.
+- **`/simulate`** releases the next balls immediately (skipping breaks). It cannot choose results.
+  The `manual` match moves only on `/simulate`, which makes tests and demos predictable.
+- **422** is used only for moderation; any other bad input gets 400.
+- **Chat rate limit** counts every attempt, blocked ones included.
+
+## AI usage log
+
+The AI features use an OpenAI-compatible API (Gemini by default). How AI was used to **build** the project:
+
+| Date | Tool | Used for | What I checked or changed |
+| --- | --- | --- | --- |
+| 21 Dec | Claude | Reading the brief, planning the approach, design plan and phone mockups | Chose the stack and the decisions above |
+| 22 Dec | Claude | Writing the backend, frontend, tests, Docker files and these docs | *(write what you reviewed, changed and why)* |
+| 22 Dec | Claude | Load testing; found that WebSocket compression cost about 250 KB per connection | Turned compression off |
+| 22 Dec | Claude | Testing with 40 fake fans in different situations | Fixed what it found: reconnect attempts while offline, late focus in the sign-in dialog, no limit on password guessing, spaced-out abuse in chat, uncompressed pages |
+| 22 Dec | Claude | Redesigning the frontend as a broadcast-style match centre, checked with screenshots, axe-core and a browser journey test | Found and fixed: "2 sixs" in summaries, "1 sixes" in Ask, a toss question answered with the score, fall of wickets written 16.0 instead of 15.6 |
+| | | | |
+
+Add a row whenever you use AI. The walkthrough will ask about this code, so read
+[WALKTHROUGH.md](WALKTHROUGH.md) and every file it lists until you can explain each line.
+
+## Known limits and next steps
+
+- Wicket alerts reach a fan only while the app is open; real Web Push needs a push service and VAPID keys.
+- At very large scale: a dedicated fan-out gateway and a Redis leaderboard (ARCHITECTURE.md, "What breaks first").
+- Languages: all text is in English; the next step is Kannada and Hindi.
+- Chat rules catch plain, spaced-out and digit-swapped abuse; subtler cases ("i d i o t umpire") need the AI check, so set an AI key in production.
