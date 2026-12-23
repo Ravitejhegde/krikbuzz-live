@@ -4,6 +4,7 @@ import { timeAgo } from "../format";
 import type { MatchView } from "../live/matchStore";
 import { team } from "../teams";
 import type { InningsCard, Scorecard as Card } from "../types";
+import { MatchCharts, Partnerships } from "./MatchCharts";
 
 const SAVE = (id: string) => `krikbuzz.card.${id}`;
 
@@ -191,6 +192,7 @@ export function ScorecardPanel({ view }: { view: MatchView }) {
             <ol className="sum-list">{summary.highlights.map((h) => <li key={h}>{h}</li>)}</ol>
           </section>
         )}
+        <MatchCharts innings={card.innings} />
         <section className="module flush" aria-label={`${shown.battingTeam} innings`}>
           <Batting inn={shown} />
           {shown.yetToBat?.length > 0 && (
@@ -201,6 +203,7 @@ export function ScorecardPanel({ view }: { view: MatchView }) {
               {shown.fallOfWickets.map((f) => `${f.wicket}-${f.runs} (${f.player}, ${f.overs} ov)`).join(", ")}</p>
           )}
         </section>
+        <Partnerships inn={shown} all={card.innings} />
         <section className="module flush" aria-label={`${shown.bowlingTeam} bowling`}>
           <Bowling inn={shown} />
         </section>

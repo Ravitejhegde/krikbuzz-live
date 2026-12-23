@@ -165,8 +165,18 @@ export interface InningsCard {
   fallOfWickets: { wicket: number; runs: number; overs: string; player: string }[];
   yetToBat: string[];
   overList: { over: number; runs: number; wickets: number; bowler: string; balls: string[] }[];
+  partnerships: Partnership[];
   atCrease: string[];
   currentBowler: string;
+}
+
+/** Runs a pair added before a wicket; extras count for the pair, not the batters. */
+export interface Partnership {
+  wicket: number;
+  runs: number;
+  balls: number;
+  unbroken: boolean;
+  batters: { name: string; runs: number; balls: number }[];
 }
 
 export interface InningsSummary {

@@ -36,6 +36,8 @@ def _innings_card(balls: list[dict]) -> dict:
     fall: list[dict] = []
     overs: dict[int, dict] = {}
     since_wicket_runs = since_wicket_balls = 0
+    partnerships: list[dict] = []
+    stand: dict | None = None  # the partnership in progress
 
     def bat_row(name: str) -> dict:
         if name and name not in batting:
@@ -80,7 +82,20 @@ def _innings_card(balls: list[dict]) -> dict:
 
         since_wicket_runs += runs["total"]
         since_wicket_balls += 1 if b["legal"] else 0
+        if stand is None:  # a new pair: both batters are listed, even one who faces no ball
+            stand = {"wicket": len(partnerships) + 1, "runs": 0, "balls": 0, "unbroken": True,
+                     "batters": {n: {"name": n, "runs": 0, "balls": 0} for n in (b["batter"], b["nonStriker"]) if n}}
+        stand["runs"] += runs["total"]
+        stand["balls"] += 1 if b["legal"] else 0
+        share = stand["batters"].setdefault(b["batter"], {"name": b["batter"], "runs": 0, "balls": 0})
+        if extra_type != "wide":
+            share["balls"] += 1
+        if extra_type in (None, "noball"):
+            share["runs"] += runs["bat"]
         if b.get("wicket"):
+            stand["unbroken"] = False
+            partnerships.append(stand)
+            stand = None
             w = b["wicket"]
             ov["wickets"] += 1
             out_row = bat_row(w["playerOut"])
@@ -95,6 +110,11 @@ def _innings_card(balls: list[dict]) -> dict:
                 "seq": b.get("seq"),
             })
             since_wicket_runs = since_wicket_balls = 0
+
+    if stand is not None:  # still batting, or the innings ended with this pair not out
+        partnerships.append(stand)
+    for p in partnerships:
+        p["batters"] = list(p["batters"].values())
 
     for r in batting.values():
         r["howOut"] = r.pop("out") or "not out"
@@ -132,6 +152,8 @@ def _innings_card(balls: list[dict]) -> dict:
         "batting": list(batting.values()),
         "bowling": list(bowling.values()),
         "fallOfWickets": fall,
+        # Runs each pair added, wicket by wicket; extras count for the pair, not the batters.
+        "partnerships": partnerships,
         "overs_": sorted(overs.values(), key=lambda o: o["over"]),
         "partnership": {"runs": since_wicket_runs, "balls": since_wicket_balls},
         "atCrease": current,

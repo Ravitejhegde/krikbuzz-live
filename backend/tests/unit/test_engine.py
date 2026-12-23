@@ -228,3 +228,32 @@ def test_fall_of_wicket_uses_the_ball_it_fell_on():
     assert balls[-1]["crease"]["lastWicket"]["overs"] == "0.6"
     card = build_scorecard(balls)
     assert card["innings"][0]["fallOfWickets"][0]["overs"] == "0.6"
+
+
+@pytest.mark.parametrize("seed", range(100))
+def test_partnerships_add_up(seed):
+    inn, balls = play_full_innings(seed, target=150 if seed % 3 == 0 else None)
+    card = build_scorecard(balls)["innings"][0]
+    stands = card["partnerships"]
+    assert sum(p["runs"] for p in stands) == inn.runs
+    assert sum(p["balls"] for p in stands) == inn.legal_balls
+    # One partnership ends at each wicket; a pair still together at the end is unbroken.
+    assert [p["wicket"] for p in stands] == list(range(1, len(stands) + 1))
+    assert sum(1 for p in stands if not p["unbroken"]) == inn.wickets
+    assert all(not p["unbroken"] for p in stands[:-1])
+    # The batters' shares plus extras make the partnership; extras belong to the pair.
+    extras = sum(p["runs"] - sum(b["runs"] for b in p["batters"]) for p in stands)
+    assert extras == card["extras"]["total"]
+    assert all(len(p["batters"]) == 2 for p in stands)
+    # The pair at the end is the pair at the crease.
+    if stands and stands[-1]["unbroken"]:
+        assert {b["name"] for b in stands[-1]["batters"]} == set(card["atCrease"])
+
+
+def test_partnership_lists_a_batter_who_faced_no_ball():
+    inn = new_innings()
+    facts = inn.apply(Delivery(bowler="B1", bat_runs=1))  # the opener takes a single...
+    card = build_scorecard([{**facts, "seq": 1}])["innings"][0]
+    stand = card["partnerships"][0]
+    assert stand["unbroken"] and stand["runs"] == 1
+    assert [b["name"] for b in stand["batters"]] == [facts["batter"], facts["nonStriker"]]
