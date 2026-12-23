@@ -81,9 +81,11 @@ Use the numbers you measured (`docs/load-test-results.md`):
 - *Where does the live link run?* One container on Render's free plan (a tenth of a CPU core,
   512 MB): Postgres inside it on a Unix socket, and one app server; Render's proxy does HTTPS
   (`deploy/one-box`, `render.yaml`). Render's free Postgres expires after 30 days, before 31
-  January, so the database lives in the container and a restart begins a fresh match. GitHub
-  Actions visits every 5 minutes so it never sleeps. Two instances with Redis are tested with
-  `docker compose`, and the same image runs them with `APP_SERVERS=2` on a bigger host.
+  January, so the database lives in the container and a restart begins a fresh match. The app
+  visits its own public address every 5 minutes so the free plan never puts it to sleep: on the
+  first day, GitHub's scheduled visits did not run for two hours, it slept, and the next visitor
+  saw "502 Bad Gateway" while it woke. Two instances with Redis are tested with `docker compose`,
+  and the same image runs them with `APP_SERVERS=2` on a bigger host.
 - *How do you know it copes with a tenth of a core?* The container was held to 0.1 CPU and 512 MB
   with Linux cgroups and the 40 fake fans ran against it: 146 of 146 checks
   (docs/free-host-test.md). That test found that bcrypt during a sign-up rush made balls up to 5 s

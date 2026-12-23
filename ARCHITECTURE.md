@@ -162,14 +162,21 @@ flowchart LR
         A --> PG
     end
     RP --> A
-    GH[GitHub Actions] -->|"every 5 min: /api/health<br/>every 6 h: contract tests + 50 viewers"| RP
+    A -.->|"every 5 min: its own /api/health,<br/>so the free plan never puts it to sleep"| RP
+    GH[GitHub Actions] -->|"every 6 h: contract tests + 50 viewers<br/>every 5 min: /api/health, a backup"| RP
 ```
 
 - **One app server.** With one instance, the in-process bus does Redis's job and Render's proxy does
   HTTPS, so Redis and Caddy stay off. `APP_SERVERS=2` turns both on in the same image.
 - **Postgres inside the container.** Render's free Postgres expires after 30 days, before the demo
   must end, so the database lives in the container. A restart starts a fresh match; the test logins
-  are created again at start.
+  are created again at start. The empty database is made when the image is built, so a restart only
+  starts Postgres.
+- **It keeps itself awake.** The free plan puts a service to sleep after 15 minutes without a
+  request from outside. On the first day it fell asleep, because GitHub's scheduled visits had not
+  started running after two hours, and the next visitor got "502 Bad Gateway" while it woke. Now the
+  app requests its own public address every 5 minutes (`keep_awake` in `main.py`); the request comes
+  in through Render's proxy like a fan's, so it counts as a visit.
 - **Three changes made it fit, all found by running the 40 fake fans on a tenth of a core:** two
   app servers used 743 MB, so one runs; bcrypt during a sign-up rush delayed live balls by up to 5 s,
   so passwords are hashed in a low-priority thread; and every file was gzipped again on every

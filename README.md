@@ -100,10 +100,14 @@ provides HTTPS. To set it up:
    push: use **Manual Deploy** after a change.
 2. Optional: add `LLM_API_KEY` (a free Gemini key) in the service's Environment tab for AI
    commentary and moderation. Without it, everything works with templates and rules.
-3. Put the service's address in the two workflows below (or in a repository variable `LIVE_URL`).
-   [`keep-awake.yml`](.github/workflows/keep-awake.yml) visits it every 5 minutes, because a free
-   service sleeps after 15 minutes without visitors and comes back empty. [`live-check.yml`](.github/workflows/live-check.yml)
-   runs the contract tests and a 50-viewer load test against it every 6 hours.
+3. A free service sleeps after 15 minutes without visitors and wakes up with a new, empty match
+   (the first visitor waits about a minute, and may see "502 Bad Gateway" meanwhile). So the app
+   visits its own public address every 5 minutes (`KEEP_AWAKE_URL`, which `start.sh` takes from
+   Render's `RENDER_EXTERNAL_URL`). [`keep-awake.yml`](.github/workflows/keep-awake.yml) does the
+   same from GitHub as a backup, though GitHub's schedule can run hours late.
+4. Put the service's address in the two workflows (or in a repository variable `LIVE_URL`).
+   [`live-check.yml`](.github/workflows/live-check.yml) runs the contract tests and a 50-viewer load
+   test against it every 6 hours.
 
 What the free plan costs in behaviour (measured in [docs/free-host-test.md](docs/free-host-test.md)):
 
@@ -208,6 +212,7 @@ The AI features use an OpenAI-compatible API (Gemini by default). How AI was use
 | 22 Dec | Claude | Testing with 40 fake fans in different situations | Fixed what it found: reconnect attempts while offline, late focus in the sign-in dialog, no limit on password guessing, spaced-out abuse in chat, uncompressed pages |
 | 22 Dec | Claude | Redesigning the frontend as a broadcast-style match centre, checked with screenshots, axe-core and a browser journey test | Found and fixed: "2 sixs" in summaries, "1 sixes" in Ask, a toss question answered with the score, fall of wickets written 16.0 instead of 15.6 |
 | 23 Dec | Claude | Free hosting: the one-container image for Render, tested held to 0.1 CPU and 512 MB with the 40 fans | Found and fixed: two app servers used 743 MB; bcrypt during a sign-up rush delayed live balls by up to 5 s (now a low-priority thread); a fan leaving before the first message logged a server error; every file was gzipped again on every request |
+| 23 Dec | Claude | The live link showed "502 Bad Gateway" | GitHub's scheduled visits never ran, so Render put the demo to sleep and the first visitor waited while it woke. Now the app visits itself every 5 minutes, and the empty database is made when the image is built, so a restart is ready in about half the time |
 | | | | |
 
 Add a row whenever you use AI. The walkthrough will ask about this code, so read
