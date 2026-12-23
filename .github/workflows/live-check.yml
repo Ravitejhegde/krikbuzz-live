@@ -1,18 +1,19 @@
-# Every hour, run the contract tests and a 50-fan load test against the live
-# site, so a broken deployment is noticed before the reviewers notice it.
-# Uses the repository variable LIVE_URL and the public demo logins from the README.
+# Every 6 hours, run the contract tests and a 50-fan load test against the live
+# site, so a broken deployment is noticed before the reviewers notice it. Not more
+# often: the free plan includes 5 GB of traffic a month (each run uses about 1 MB).
+# Uses the public demo logins from the README. The repository variable LIVE_URL,
+# if set, replaces the address below.
 name: Live check
 on:
-  schedule: [{ cron: "17 * * * *" }]
+  schedule: [{ cron: "17 */6 * * *" }]
   workflow_dispatch:
 
 jobs:
   contract:
-    if: ${{ vars.LIVE_URL != '' }}
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: backend } }
     env:
-      BASE_URL: ${{ vars.LIVE_URL }}
+      BASE_URL: ${{ vars.LIVE_URL || 'https://krikbuzz-live-j4r9.onrender.com' }}
       ADMIN_EMAIL: admin@krikbuzz.live
       ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD || 'krikbuzz-demo-admin' }}
     steps:
