@@ -4,7 +4,10 @@ A real-time cricket match centre. A simulated T20 match bowls a ball every 2.5 s
 Every fan gets every ball within a second, a fan who loses network catches up without missing a
 ball, and the match comes with predictions, a leaderboard, fan chat and "Ask the match".
 
-**Live link:** `https://<your-domain>` · **Status page:** `https://<your-domain>/status`
+**Live link:** https://krikbuzz-live-j4r9.onrender.com · **Status page:** https://krikbuzz-live-j4r9.onrender.com/status
+
+The live demo runs on Render's free plan (see [below](#the-live-demo-one-container-on-renders-free-plan)):
+the first visit after a restart can take about a minute.
 
 Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, and
 [docs/load-test-results.md](docs/load-test-results.md) for measured numbers.
@@ -14,9 +17,11 @@ Read [ARCHITECTURE.md](ARCHITECTURE.md) for the design, and
 | Role | Email | Password |
 | --- | --- | --- |
 | Fan | `fan@krikbuzz.live` | `fan-pass-123` |
-| Admin | `admin@krikbuzz.live` | set in `.env` (shared with graders separately) |
+| Admin | `admin@krikbuzz.live` | `krikbuzz-demo-admin` on the live demo; `ADMIN_PASSWORD` from `.env` when you run it |
 
 Anyone can also sign up. Sign-up always creates a fan; a `role` sent by the client is ignored.
+The demo admin password is public on purpose, so you can test the admin-only `/simulate`. That is
+the only thing an admin can do: bowl the next balls now.
 
 ## Feature status
 
@@ -82,7 +87,39 @@ $env:DATABASE_URL = 'postgresql://postgres@localhost:5432/postgres'
 Open http://localhost:8000. The match starts by itself. The password goes in `PGPASSWORD` rather than
 in the URL, so characters like `@`, `#` and `%` need no encoding.
 
-### Deploying on a server (for example Oracle Cloud Always Free)
+### The live demo: one container on Render's free plan
+
+The free plan gives one container with a tenth of a CPU core and 512 MB, no disk, and no free
+database that lasts until 31 January. So [`deploy/one-box`](deploy/one-box) packs everything into
+one image: Postgres (inside the container, on a Unix socket) and one app server on `$PORT`. Render
+provides HTTPS. To set it up:
+
+1. On render.com, sign in with GitHub, choose **New > Blueprint** and pick this repo (or paste its
+   public URL). It reads [`render.yaml`](render.yaml): Docker, free plan, Singapore, health check on
+   `/api/health`, and a generated `JWT_SECRET`. A repo added by its public URL is not redeployed on
+   push: use **Manual Deploy** after a change.
+2. Optional: add `LLM_API_KEY` (a free Gemini key) in the service's Environment tab for AI
+   commentary and moderation. Without it, everything works with templates and rules.
+3. Put the service's address in the two workflows below (or in a repository variable `LIVE_URL`).
+   [`keep-awake.yml`](.github/workflows/keep-awake.yml) visits it every 5 minutes, because a free
+   service sleeps after 15 minutes without visitors and comes back empty. [`live-check.yml`](.github/workflows/live-check.yml)
+   runs the contract tests and a 50-viewer load test against it every 6 hours.
+
+What the free plan costs in behaviour (measured in [docs/free-host-test.md](docs/free-host-test.md)):
+
+- The database lives in the container, so a restart or a new deploy starts a fresh match and
+  forgets sign-ups and the leaderboard. The test logins are created again at start.
+- It keeps the last 40 loops of the match (`KEEP_RUNS`), so the always-live match cannot fill the
+  container.
+- Passwords are hashed in one low-priority thread (`HASH_THREADS=1`). Live balls never wait for
+  bcrypt; instead a rush of sign-ups queues for a few seconds each.
+- `APP_SERVERS=2` runs two app servers with Redis and Caddy in the same image, for a host with more
+  than a tenth of a core.
+- The free plan includes 750 instance hours and 5 GB of traffic a month per workspace. One service
+  kept awake uses 744 hours in January, so it has a workspace of its own. A live check uses about
+  1 MB, a fan watching for an hour about 1.5 MB.
+
+### On your own server (for example Oracle Cloud Always Free)
 
 1. Create an Ubuntu VM, open ports 80 and 443 in the security list and in the VM firewall.
 2. Install Docker, clone this repo, `cp .env.example .env` and fill it in.
@@ -100,17 +137,22 @@ set `DATABASE_URL`, and `REDIS_URL` if you run more than one instance.
 
 | What | Command | Count |
 | --- | --- | --- |
-| Rules, simulator, scorecard, AI guards, moderation | `cd backend && pytest tests/unit` | 577 |
-| Contract tests: a real server on a fresh database | `cd backend && pytest tests/contract` | 18 |
-| Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 18 |
+| Rules, simulator, scorecard, AI guards, moderation, web files | `cd backend && pytest tests/unit` | 582 |
+| Contract tests: a real server on a fresh database | `cd backend && pytest tests/contract` | 20 |
+| Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 19 (the pruning test needs the database, so it runs only locally) |
 | Client ball checker, backoff and scorer's notation | `cd frontend && npm test` | 12 |
 | Fan-out load test | `python scripts/loadtest.py --url https://... --clients 50 --reconnect 0.2` | |
 | 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md) |
+| The same 40 fans against the free-plan container, held to 0.1 CPU and 512 MB | `python scripts/fake_fans.py --urls http://127.0.0.1:10000 --signup-spread 30 ...` | 146 of 146, see [docs/free-host-test.md](docs/free-host-test.md) |
+
+On the live site (from GitHub Actions, 23 December): 19 contract tests passed, and 50 viewers got
+every ball with no gaps, median 11 ms, slowest 218 ms.
 
 The contract tests cover the exact endpoints of the brief, the 50-client fan-out within 1 s,
 reconnect replay, prediction locking under a race, chat 429 and 422, and Ask refusals. GitHub Actions
 runs them on every push (`.github/workflows/ci.yml`) and against the live site every hour
-(`live-check.yml`, needs the `BASE_URL`, `ADMIN_EMAIL` and `ADMIN_PASSWORD` secrets).
+(`live-check.yml`, which runs once the `LIVE_URL` repository variable is set; an `ADMIN_PASSWORD`
+secret overrides the demo admin password).
 
 ## API
 
@@ -148,7 +190,7 @@ scored), `innings_end`, `innings_start`, `match_start`, `summary`, `gap`, `ping`
   then `14.3`), as printed commentary does.
 - **Replay limit.** REST pages through every ball. The WebSocket replays up to 2,000 missed balls;
   further behind, it sends `{"type": "gap"}` and the app reloads the scorecard.
-- **Leaderboard** is per match and is not reset when the match loops.
+- **Leaderboard** is per match and is not reset when the match loops (the free demo keeps the last 40 loops).
 - **`/simulate`** releases the next balls immediately (skipping breaks). It cannot choose results.
   The `manual` match moves only on `/simulate`, which makes tests and demos predictable.
 - **422** is used only for moderation; any other bad input gets 400.
@@ -165,6 +207,7 @@ The AI features use an OpenAI-compatible API (Gemini by default). How AI was use
 | 22 Dec | Claude | Load testing; found that WebSocket compression cost about 250 KB per connection | Turned compression off |
 | 22 Dec | Claude | Testing with 40 fake fans in different situations | Fixed what it found: reconnect attempts while offline, late focus in the sign-in dialog, no limit on password guessing, spaced-out abuse in chat, uncompressed pages |
 | 22 Dec | Claude | Redesigning the frontend as a broadcast-style match centre, checked with screenshots, axe-core and a browser journey test | Found and fixed: "2 sixs" in summaries, "1 sixes" in Ask, a toss question answered with the score, fall of wickets written 16.0 instead of 15.6 |
+| 23 Dec | Claude | Free hosting: the one-container image for Render, tested held to 0.1 CPU and 512 MB with the 40 fans | Found and fixed: two app servers used 743 MB; bcrypt during a sign-up rush delayed live balls by up to 5 s (now a low-priority thread); a fan leaving before the first message logged a server error; every file was gzipped again on every request |
 | | | | |
 
 Add a row whenever you use AI. The walkthrough will ask about this code, so read
@@ -176,3 +219,5 @@ Add a row whenever you use AI. The walkthrough will ask about this code, so read
 - At very large scale: a dedicated fan-out gateway and a Redis leaderboard (ARCHITECTURE.md, "What breaks first").
 - Languages: all text is in English; the next step is Kannada and Hindi.
 - Chat rules catch plain, spaced-out and digit-swapped abuse; subtler cases ("i d i o t umpire") need the AI check, so set an AI key in production.
+- The free live demo runs one app server and forgets everything when Render restarts it. The two-instance setup with Redis is
+  tested with `docker compose`; on a paid instance, set `APP_SERVERS=2` or use the Compose stack with a real database.

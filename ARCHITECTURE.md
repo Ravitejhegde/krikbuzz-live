@@ -148,6 +148,38 @@ Measured on this code: about 50 KB of memory per connection (with WebSocket comp
    Next: send the crease only when it changes shape (new batter or bowler) and let clients add up
    the rest, or turn compression back on at the gateway once memory is not the limit.
 
+## Where the live demo runs
+
+The diagram above is the production shape (`docker-compose.yml`). The live demo is the same code
+squeezed into one container on Render's free plan, which has a tenth of a CPU core, 512 MB and no disk:
+
+```mermaid
+flowchart LR
+    F[Fans] -->|HTTPS + WSS| RP[Render's proxy<br/>HTTPS]
+    subgraph Box["One container on Render's free plan: 0.1 CPU, 512 MB"]
+        A["app server<br/>REST + WebSocket hub<br/>+ ball worker"]
+        PG[(Postgres<br/>Unix socket only)]
+        A --> PG
+    end
+    RP --> A
+    GH[GitHub Actions] -->|"every 5 min: /api/health<br/>every 6 h: contract tests + 50 viewers"| RP
+```
+
+- **One app server.** With one instance, the in-process bus does Redis's job and Render's proxy does
+  HTTPS, so Redis and Caddy stay off. `APP_SERVERS=2` turns both on in the same image.
+- **Postgres inside the container.** Render's free Postgres expires after 30 days, before the demo
+  must end, so the database lives in the container. A restart starts a fresh match; the test logins
+  are created again at start.
+- **Three changes made it fit, all found by running the 40 fake fans on a tenth of a core:** two
+  app servers used 743 MB, so one runs; bcrypt during a sign-up rush delayed live balls by up to 5 s,
+  so passwords are hashed in a low-priority thread; and every file was gzipped again on every
+  request, so the web app's files are gzipped once and kept.
+- **Measured** held to 0.1 CPU and 512 MB ([docs/free-host-test.md](docs/free-host-test.md)): 50
+  viewers got every ball, p95 324 ms, slowest 498 ms. 40 fans signing up over 30 seconds: 146 of 146
+  checks, live balls p95 201 ms and at most 502 ms, memory peak 141 MB. A lone sign-up takes about
+  0.8 s, because bcrypt gets a tenth of a core. On the real site, 50 viewers from GitHub Actions got
+  every ball, slowest 218 ms.
+
 ## Trade-offs
 
 | Choice | Why | Cost |
@@ -162,6 +194,8 @@ Measured on this code: about 50 KB of memory per connection (with WebSocket comp
 | WebSocket compression off | About 6 times less memory per connection | A little more bandwidth on tiny messages |
 | Login pause keyed by email and IP | Slows password guessing without letting a stranger lock out the shared demo account | Guessing from many IPs is only slowed by bcrypt; a WAF or CAPTCHA would be next |
 | Each ball carries the crease figures | The mini scorecard is exact after every ball, with no extra request | About 400 more bytes per ball for every fan |
+| Live demo: one container with Postgres inside, on a free plan | Free until 31 January with no card, one thing to deploy | A restart forgets sign-ups and the leaderboard; one app server, not two |
+| Passwords hashed in a low-priority thread | Live balls stay on time while many fans sign up | In a sign-up rush on a small host, each sign-up waits its turn |
 
 ## Frontend design
 

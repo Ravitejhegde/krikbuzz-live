@@ -9,6 +9,8 @@ numbers are a floor for the server, not a ceiling.
 | Two instances + Redis, 20% of clients drop and reconnect | 500 | 500 of 500 | median 22-34 ms, p95 about 70 ms |
 | Two instances + Redis | 3,000 (1,500 each) | 3,000 of 3,000 | 100% within 1 s, max 516 ms |
 | One instance, compression off | 1,500 | 1,500 of 1,500 | median 62-72 ms, p95 under 260 ms |
+| The live demo on Render's free plan (0.1 CPU), from GitHub Actions in the US to Singapore | 50 | 50 of 50 | median 11 ms, p95 205 ms, max 218 ms |
+| The free-plan container held to 0.1 CPU and 512 MB in a cgroup | 50 | 50 of 50 | median 6 ms, p95 324 ms, max 498 ms |
 
 ## What we found: WebSocket compression costs memory
 

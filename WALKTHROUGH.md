@@ -78,6 +78,17 @@ Use the numbers you measured (`docs/load-test-results.md`):
   so a wicket stands out. See "Frontend design" in ARCHITECTURE.md.
 - *Where do the batters' figures in the mini scorecard come from?* The engine adds them to every
   ball (`Innings.crease()` in `cricket/engine.py`); the client never adds anything up.
+- *Where does the live link run?* One container on Render's free plan (a tenth of a CPU core,
+  512 MB): Postgres inside it on a Unix socket, and one app server; Render's proxy does HTTPS
+  (`deploy/one-box`, `render.yaml`). Render's free Postgres expires after 30 days, before 31
+  January, so the database lives in the container and a restart begins a fresh match. GitHub
+  Actions visits every 5 minutes so it never sleeps. Two instances with Redis are tested with
+  `docker compose`, and the same image runs them with `APP_SERVERS=2` on a bigger host.
+- *How do you know it copes with a tenth of a core?* The container was held to 0.1 CPU and 512 MB
+  with Linux cgroups and the 40 fake fans ran against it: 146 of 146 checks
+  (docs/free-host-test.md). That test found that bcrypt during a sign-up rush made balls up to 5 s
+  late, so hashing threads now lower their own priority (`_lower_priority` in `auth.py`): sign-ups
+  wait, balls do not.
 
 ## A 5-minute demo
 
@@ -86,4 +97,5 @@ Use the numbers you measured (`docs/load-test-results.md`):
 3. Turn on airplane mode for 20 seconds, turn it off: "Catching up", then every missed ball in order.
 4. Chat: send 6 messages quickly (countdown), then an abusive one (blocked, text kept).
 5. Ask: "Who is the top scorer?", then "Who won the toss?" (refused: the toss is not in the data).
-6. Open `/status`: two instances, the leader, last ball age.
+6. Open `/status`: the instance that bowls (the leader), last ball age. The free live demo has one
+   instance; `docker compose` shows two.

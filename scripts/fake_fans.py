@@ -1165,7 +1165,8 @@ def report(lab: Lab, summary: dict, seconds: float) -> str:
         "# Fake fans test",
         "",
         f"{len([p for p in lab.personas if p.group != 'Global'])} fake fans used the app at the same time for {seconds:.0f} seconds, "
-        f"spread over {len(lab.urls)} instance(s) that share Redis and Postgres. {summary['balls']} balls were bowled in total.",
+        (f"spread over {len(lab.urls)} instances that share Redis and Postgres." if len(lab.urls) > 1 else "on one instance.")
+        + f" {summary['balls']} balls were bowled in total.",
         "",
         f"**Result: {n_checks - len(fails)} of {n_checks} checks passed" + (f", {len(crashed)} fan script(s) crashed" if crashed else "") + ".**",
         "",
