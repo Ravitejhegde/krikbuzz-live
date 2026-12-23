@@ -13,6 +13,9 @@ answer out loud in your own words, pointing at the file.
 6. `backend/app/chat.py` and `moderation.py`.
 7. `backend/app/ask.py` and `commentary.py`: the answer to the "inventing stats" question.
 8. `frontend/src/live/matchStore.ts` and `ballChecker.ts`: the same story from the phone's side.
+9. `backend/app/push.py`, `frontend/src/push.ts` and the `push` handler in `frontend/public/sw.js`:
+   wicket alerts from the wicket to the phone.
+10. `frontend/src/charts.ts` and `components/MatchCharts.tsx`: the charts, and why their colours.
 
 ## The three questions they said they will ask
 
@@ -86,6 +89,17 @@ Use the numbers you measured (`docs/load-test-results.md`):
   first day, GitHub's scheduled visits did not run for two hours, it slept, and the next visitor
   saw "502 Bad Gateway" while it woke. Two instances with Redis are tested with `docker compose`,
   and the same image runs them with `APP_SERVERS=2` on a bigger host.
+- *How do wicket alerts reach a closed app?* Web Push. The browser subscribes at its own push service
+  with our public VAPID key and sends us the subscription. After a wicket is stored, the ball writer
+  encrypts the alert for each subscribed browser (`http_ece`, RFC 8291), signs a VAPID token
+  (`py_vapid`, RFC 8292) and POSTs it to the push service, which wakes the service worker. A 404 or
+  410 deletes the subscription. Show `tests/contract/test_push.py`: a fake push service decrypts it.
+- *Is it safe to POST to an address a browser gives you?* Only to known push services over HTTPS
+  (`allowed_endpoint` in `push.py`); otherwise anyone could aim our server at another site or at our
+  own network (SSRF).
+- *Why are the chart colours not the team colours?* The colour-blindness validator failed them as
+  chart colours (Rhinos grey, Comets teal too close to it). Three tested hues pass in every pairing;
+  each team keeps the hue of its crest, and Rhinos take the one their opponent is not using.
 - *How do you know it copes with a tenth of a core?* The container was held to 0.1 CPU and 512 MB
   with Linux cgroups and the 40 fake fans ran against it: 146 of 146 checks
   (docs/free-host-test.md). That test found that bcrypt during a sign-up rush made balls up to 5 s
@@ -99,5 +113,7 @@ Use the numbers you measured (`docs/load-test-results.md`):
 3. Turn on airplane mode for 20 seconds, turn it off: "Catching up", then every missed ball in order.
 4. Chat: send 6 messages quickly (countdown), then an abusive one (blocked, text kept).
 5. Ask: "Who is the top scorer?", then "Who won the toss?" (refused: the toss is not in the data).
+   Scorecard tab: the runs race and runs per over; hover, or tab to a chart and use the arrow keys.
+   Menu: turn on wicket alerts, close the app, wait for a wicket.
 6. Open `/status`: the instance that bowls (the leader), last ball age. The free live demo has one
    instance; `docker compose` shows two.

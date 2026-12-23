@@ -39,7 +39,8 @@ the only thing an admin can do: bowl the next balls now.
 | G2 Innings summary | Done. 3 highlights from the scorecard, reworded by AI when available | `summary.py` |
 | Bonus: PWA offline scorecard | Done. App opens offline and shows the saved score and scorecard | `frontend/public/sw.js` |
 | Bonus: Voice Ask | Done in browsers with speech recognition (Chrome, Edge, Safari) | `components/Ask.tsx` |
-| Bonus: Wicket alerts | Partly. Browser notification while the app is open in a background tab. Server push (Web Push) is not built | `App.tsx` |
+| Bonus: Wicket alerts | Done. Web Push: a notification on the phone or laptop even when the app is closed. Each alert is encrypted for that device (RFC 8291) and signed with the server's VAPID key (RFC 8292). Chrome, Edge, Firefox and Safari; iPhone and iPad after Add to Home Screen | `push.py`, `public/sw.js`, `src/push.ts` |
+| Extra: Match charts | Runs race (worm) for both innings, runs per over (Manhattan) with wickets, and partnerships, in the Scorecard tab. Hover or use the arrow keys to read them; every number is also in a table. Colours checked for colour blindness | `components/MatchCharts.tsx`, `charts.ts`, `cricket/scorecard.py` |
 
 ## Run it
 
@@ -141,10 +142,10 @@ set `DATABASE_URL`, and `REDIS_URL` if you run more than one instance.
 
 | What | Command | Count |
 | --- | --- | --- |
-| Rules, simulator, scorecard, AI guards, moderation, web files | `cd backend && pytest tests/unit` | 582 |
-| Contract tests: a real server on a fresh database | `cd backend && pytest tests/contract` | 20 |
-| Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 19 (the pruning test needs the database, so it runs only locally) |
-| Client ball checker, backoff and scorer's notation | `cd frontend && npm test` | 12 |
+| Rules, simulator, scorecard, partnerships, AI guards, moderation, web files, Web Push | `cd backend && pytest tests/unit` | 693 |
+| Contract tests: a real server on a fresh database, and a fake push service for wicket alerts | `cd backend && pytest tests/contract` | 22 |
+| Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 20 (the pruning and push delivery tests need this machine, so they run only locally) |
+| Client ball checker, backoff, scorer's notation, chart maths, push key | `cd frontend && npm test` | 18 |
 | Fan-out load test | `python scripts/loadtest.py --url https://... --clients 50 --reconnect 0.2` | |
 | 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md) |
 | The same 40 fans against the free-plan container, held to 0.1 CPU and 512 MB | `python scripts/fake_fans.py --urls http://127.0.0.1:10000 --signup-spread 30 ...` | 146 of 146, see [docs/free-host-test.md](docs/free-host-test.md) |
@@ -154,9 +155,11 @@ every ball with no gaps, median 11 ms, slowest 218 ms.
 
 The contract tests cover the exact endpoints of the brief, the 50-client fan-out within 1 s,
 reconnect replay, prediction locking under a race, chat 429 and 422, and Ask refusals. GitHub Actions
-runs them on every push (`.github/workflows/ci.yml`) and against the live site every hour
-(`live-check.yml`, which runs once the `LIVE_URL` repository variable is set; an `ADMIN_PASSWORD`
-secret overrides the demo admin password).
+runs them on every push (`.github/workflows/ci.yml`) and against the live site every 6 hours
+(`live-check.yml`; an `ADMIN_PASSWORD` secret overrides the demo admin password).
+
+Wicket alerts were also checked end to end in Chrome: the menu switch subscribed, a wicket was
+sent encrypted to a fake push service, the service worker showed it, and the switch removed it.
 
 ## API
 
@@ -169,7 +172,7 @@ secret overrides the demo admin password).
 | `GET /api/matches` | | `{"matches": [...]}`, `demo` first |
 | `GET /api/matches/:id` | | match state and score |
 | `GET /api/matches/:id/balls?since=<seq>&limit=` | | `{"balls": [...], "latestSeq", "hasMore", "nextSince"}`, up to 2000 per page |
-| `GET /api/matches/:id/scorecard` | | batting, bowling, extras, fall of wickets, summaries |
+| `GET /api/matches/:id/scorecard` | | batting, bowling, extras, fall of wickets, runs per over, partnerships, summaries |
 | `WS /ws?matchId=<id>&since=<seq>` | | `hello`, then every ball after `since` (`"type": "ball"`, increasing `seq`), then live |
 | `POST /api/matches/:id/predictions` `{innings, over, bucket}` | fan | 201; 409 already predicted; 423 over started; 400 bad bucket |
 | `GET /api/matches/:id/predictions/me` | fan | |
@@ -178,7 +181,10 @@ secret overrides the demo admin password).
 | `GET /api/matches/:id/chat` | | last 50 messages |
 | `POST /api/matches/:id/ask` `{question}` | fan | `{"answer": "...", "asOf", "intent", "refused"}` |
 | `POST /api/matches/:id/simulate` `{balls}` | admin | bowls the next 1 to 36 balls now; 401 / 403 otherwise |
-| `GET /api/status` | | instances, leader, last ball age, AI calls today |
+| `GET /api/status` | | instances, leader, last ball age, AI calls today, wicket alerts sent |
+| `GET /api/push/key` | | the server's public VAPID key, for the browser to subscribe with |
+| `POST /api/push/subscribe` `{matchId, subscription}` | fan | 201; 400 if the address is not a browser push service or the keys are wrong |
+| `DELETE /api/push/subscribe` `{endpoint}` | fan | 204; alerts off on that device |
 
 Other WebSocket messages: `commentary` (a late AI line for a ball), `chat`, `over` (an over was
 scored), `innings_end`, `innings_start`, `match_start`, `summary`, `gap`, `ping`.
@@ -213,6 +219,7 @@ The AI features use an OpenAI-compatible API (Gemini by default). How AI was use
 | 22 Dec | Claude | Redesigning the frontend as a broadcast-style match centre, checked with screenshots, axe-core and a browser journey test | Found and fixed: "2 sixs" in summaries, "1 sixes" in Ask, a toss question answered with the score, fall of wickets written 16.0 instead of 15.6 |
 | 23 Dec | Claude | Free hosting: the one-container image for Render, tested held to 0.1 CPU and 512 MB with the 40 fans | Found and fixed: two app servers used 743 MB; bcrypt during a sign-up rush delayed live balls by up to 5 s (now a low-priority thread); a fan leaving before the first message logged a server error; every file was gzipped again on every request |
 | 23 Dec | Claude | The live link showed "502 Bad Gateway" | GitHub's scheduled visits never ran, so Render put the demo to sleep and the first visitor waited while it woke. Now the app visits itself every 5 minutes, and the empty database is made when the image is built, so a restart is ready in about half the time |
+| 23 Dec | Claude | Wicket alerts by Web Push, and the match charts | Checked with unit and contract tests (a fake push service decrypts what the server sends), end to end in Chrome, axe-core (0 problems), and the dataviz colour validator. Team colours failed as chart colours (Rhinos grey, Comets teal too close), so charts use three tested hues |
 | | | | |
 
 Add a row whenever you use AI. The walkthrough will ask about this code, so read
@@ -220,7 +227,7 @@ Add a row whenever you use AI. The walkthrough will ask about this code, so read
 
 ## Known limits and next steps
 
-- Wicket alerts reach a fan only while the app is open; real Web Push needs a push service and VAPID keys.
+- Wicket alerts on the free demo are forgotten when Render restarts it; the app subscribes again the next time the fan opens it signed in.
 - At very large scale: a dedicated fan-out gateway and a Redis leaderboard (ARCHITECTURE.md, "What breaks first").
 - Languages: all text is in English; the next step is Kannada and Hindi.
 - Chat rules catch plain, spaced-out and digit-swapped abuse; subtler cases ("i d i o t umpire") need the AI check, so set an AI key in production.

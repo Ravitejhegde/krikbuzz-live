@@ -57,6 +57,8 @@ flowchart LR
 | `llm_usage` | (`day`, `feature`) | calls and failures, the shared daily AI budget |
 | `ask_log` | `id` | every question, its intent, router and answer, for checking |
 | `instances` | `id` | connections and leader flag, for the status page |
+| `push_keys` | one row (`id` = 1) | the site's VAPID key pair for wicket alerts, made on first start |
+| `push_subscriptions` | `endpoint` | one browser that wants wicket alerts: `user_id`, `match_id`, its keys `p256dh` and `auth` |
 
 `seq` belongs to the match, not to a loop of it: it only ever goes up, by exactly 1. `run` tells
 loops apart, so predictions from one loop never clash with the next.
@@ -124,6 +126,41 @@ ready, the client keeps its space reserved, and a `commentary` message fills it 
 a day. One request per innings instead of per ball needs about 260 requests a day. Every call is
 counted in `llm_usage`, per feature per day, shared by all instances. When a feature's budget is
 used up, it falls back to the version without AI.
+
+## Wicket alerts (Web Push)
+
+```mermaid
+sequenceDiagram
+    participant B as Browser (service worker)
+    participant A as App server
+    participant P as Push service (Google, Mozilla, Apple, Microsoft)
+    B->>A: GET /api/push/key
+    B->>P: subscribe with that key
+    P-->>B: an address at the push service, and keys
+    B->>A: POST /api/push/subscribe (signed in)
+    Note over A: a wicket is stored and sent to fans
+    A->>P: alert encrypted for that browser + VAPID signature
+    P-->>B: push, even with the app closed
+    B->>B: show the notification; a tap opens the match
+```
+
+- **One key pair for the site**, made on first start and kept in `push_keys`, so every app server signs
+  with the same key and existing subscriptions keep working.
+- **Only the ball writer sends**, right after the wicket is stored, in the background: the next ball
+  never waits. Encryption runs in a low-priority thread; at most 10 requests go to push services at once.
+- **Each alert is encrypted for one browser** (RFC 8291, `aes128gcm`): the push service carries it but
+  cannot read it. A VAPID token (RFC 8292) proves it comes from us; one token per push service is reused
+  for 12 hours, because signing costs CPU.
+- **Only real push services.** The server POSTs to the address a browser gives it, so an address of a
+  fan's choosing would let anyone aim the server at another site or at its own network. Addresses must
+  be HTTPS at Google, Mozilla, Apple or Microsoft (`PUSH_HOSTS`).
+- **Old news is dropped**: a TTL of 2 minutes, urgency high. A push service that answers 404 or 410
+  (the fan turned alerts off, or the browser dropped them) gets the subscription deleted.
+- **One notification per match**: the tag is the match, so the next wicket replaces the last one
+  instead of piling up.
+
+At 100,000 fans the cost is the encryption, one per device per wicket. It would move to a queue and a
+pool of senders; the ball writer would only enqueue.
 
 ## What breaks first at 100,000 fans
 
@@ -218,3 +255,12 @@ The screen works like a TV score bug over a printed scorebook:
   box, chat, leaderboard and Ask in a right rail, so fans can predict while reading.
 - Fonts (Barlow, Barlow Condensed) ship with the app: no font CDN, and the app looks the same offline.
 - Every colour pair is checked for 4.5:1 contrast in light and dark mode; axe-core runs on 22 views.
+- **Match charts** in the Scorecard tab: the runs race (both innings' running totals on one axis, a dot
+  for each wicket), runs per over (one column per team per over, wickets on top) and partnerships.
+  They are plain SVG drawn from the scorecard the server already sends: no chart library and no extra
+  request. A crosshair (or the arrow keys) reads every team at that over; every number is also in a
+  table under "Show the numbers".
+- **Chart colours are tested, not picked.** The team colours failed the colour-blindness validator as
+  chart colours (Rhinos are grey, and Comets' teal sits too close to it), so charts use three hues
+  that pass in every pairing, in light and dark mode: Tigers orange, Kites blue, Comets teal, and
+  Rhinos take whichever of the three their opponent is not using (`teamHues` in `charts.ts`).
