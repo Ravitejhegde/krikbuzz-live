@@ -1,0 +1,18 @@
+# Render Blueprint for the free live demo. New > Blueprint > pick this repo.
+# One container (deploy/one-box) runs Postgres and one app server; the free plan
+# has a tenth of a CPU core and 512 MB. Free services sleep after 15 minutes
+# without visitors, so .github/workflows/keep-awake.yml visits every 5 minutes.
+# Optional: add LLM_API_KEY in the service's Environment tab for AI features.
+services:
+  - type: web
+    name: krikbuzz-live
+    runtime: docker
+    plan: free
+    region: singapore
+    dockerfilePath: ./deploy/one-box/Dockerfile
+    dockerContext: .
+    healthCheckPath: /api/health
+    autoDeployTrigger: commit
+    envVars:
+      - key: JWT_SECRET
+        generateValue: true

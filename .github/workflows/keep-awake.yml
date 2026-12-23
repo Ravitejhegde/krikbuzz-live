@@ -1,0 +1,15 @@
+# Render's free plan puts a service to sleep after 15 minutes without visitors,
+# and the demo match must keep playing. Visit it every 5 minutes.
+# Set the repository variable LIVE_URL (Settings > Secrets and variables > Actions > Variables).
+name: Keep awake
+on:
+  schedule: [{ cron: "2-59/5 * * * *" }]
+  workflow_dispatch:
+
+jobs:
+  visit:
+    if: ${{ vars.LIVE_URL != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - run: curl -fsS --retry 5 --retry-delay 10 --max-time 90 "${{ vars.LIVE_URL }}/api/health"

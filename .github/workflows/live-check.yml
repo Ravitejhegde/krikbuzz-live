@@ -1,6 +1,6 @@
-# Every hour, run the contract tests against the live site, so a broken
-# deployment is noticed before the graders notice it.
-# Needs repository secrets: BASE_URL, ADMIN_EMAIL, ADMIN_PASSWORD.
+# Every hour, run the contract tests and a 50-fan load test against the live
+# site, so a broken deployment is noticed before the reviewers notice it.
+# Uses the repository variable LIVE_URL and the public demo logins from the README.
 name: Live check
 on:
   schedule: [{ cron: "17 * * * *" }]
@@ -8,16 +8,18 @@ on:
 
 jobs:
   contract:
+    if: ${{ vars.LIVE_URL != '' }}
     runs-on: ubuntu-latest
     defaults: { run: { working-directory: backend } }
+    env:
+      BASE_URL: ${{ vars.LIVE_URL }}
+      ADMIN_EMAIL: admin@krikbuzz.live
+      ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD || 'krikbuzz-demo-admin' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: pip install -r requirements-dev.txt
+      - run: curl -fsS --retry 6 --retry-delay 10 --max-time 90 "$BASE_URL/api/health"
       - run: pytest tests/contract -q
-        env:
-          BASE_URL: ${{ secrets.BASE_URL }}
-          ADMIN_EMAIL: ${{ secrets.ADMIN_EMAIL }}
-          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
-      - run: python ../scripts/loadtest.py --url "${{ secrets.BASE_URL }}" --clients 50 --seconds 20
+      - run: python ../scripts/loadtest.py --url "$BASE_URL" --clients 50 --seconds 20

@@ -1,0 +1,19 @@
+{
+	auto_https off
+	admin off
+	servers {
+		# Only the host's proxy can reach this port, so pass on the client
+		# address it sends: the login pause is per IP.
+		trusted_proxies static 0.0.0.0/0 ::/0
+	}
+}
+
+:{$PORT:10000} {
+	# Two app servers; Redis gives both every ball. WebSockets pass through.
+	reverse_proxy 127.0.0.1:8001 127.0.0.1:8002 {
+		lb_policy round_robin
+		health_uri /api/health
+		health_interval 5s
+		fail_duration 5s
+	}
+}
