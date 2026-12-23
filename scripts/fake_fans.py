@@ -1085,17 +1085,30 @@ async def verify(lab: Lab, by_key: dict) -> dict:
         g.ok(stats["max"] < 1000, f"live balls reached fans in p50 {stats['p50']} ms, p95 {stats['p95']} ms, max {stats['max']} ms ({len(lat)} deliveries)")
         g.note("slowest single delivery per fan: " + ", ".join(f"{n} {ms} ms" for ms, n in sorted(slowest, reverse=True)[:4]))
     # 2. Predictions scored right; leaderboard adds up.
-    overs = collections.defaultdict(int)
-    for b in truth:
-        overs[(b["run"], b["innings"], b["over"])] += b["runs"]["total"]
     async with httpx.AsyncClient(base_url=lab.urls[0], timeout=20) as c:
-        lb = (await c.get("/api/matches/demo/leaderboard")).json()["leaderboard"]
+        async def predictions() -> dict:
+            out = {}
+            for key in ("C1", "C2", "C3"):
+                tok = lab.tokens.get(by_key[key].name)
+                if tok:
+                    out[key] = (await c.get("/api/matches/demo/predictions/me",
+                                            headers={"Authorization": f"Bearer {tok}"})).json()["predictions"]
+            return out
+        # The match keeps going while this runs: take a moment when no over was scored
+        # between reading the predictions and the leaderboard (cached for 2 s).
+        for _ in range(4):
+            before = await predictions()
+            await asyncio.sleep(2.5)
+            lb = (await c.get("/api/matches/demo/leaderboard")).json()["leaderboard"]
+            preds = await predictions()
+            if preds == before:
+                break
+        # Read the balls after the predictions, so every scored over is complete in them.
+        overs = collections.defaultdict(int)
+        for b in await all_balls(lab.urls[0]):
+            overs[(b["run"], b["innings"], b["over"])] += b["runs"]["total"]
         checked, wrong, totals = 0, [], {}
-        for key in ("C1", "C2", "C3"):
-            tok = lab.tokens.get(by_key[key].name)
-            if not tok:
-                continue
-            mine = (await c.get("/api/matches/demo/predictions/me", headers={"Authorization": f"Bearer {tok}"})).json()["predictions"]
+        for key, mine in preds.items():
             total = 0
             for x in mine:
                 if x["status"] != "scored":
