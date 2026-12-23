@@ -331,3 +331,31 @@ async def test_ask_refuses_what_the_data_cannot_answer(client):
         body = (await client.post("/api/matches/demo/ask", json={"question": q}, headers=bearer(token))).json()
         assert body["refused"] is True and "data" in body["answer"]
     assert (await client.post("/api/matches/demo/ask", json={"question": "score?"})).status_code == 401
+
+
+async def test_old_matches_are_pruned_when_keep_runs_is_set(base_url):
+    """KEEP_RUNS keeps the last N matches; older balls, predictions and summaries go."""
+    import os
+
+    import asyncpg
+    from app.db import prune_old_runs
+    if os.getenv("BASE_URL"):
+        pytest.skip("needs direct access to the test database, not a live site")
+    dsn = os.getenv("TEST_DATABASE_URL", "postgresql://postgres@localhost:5432/krikbuzz_test")
+    pool = await asyncpg.create_pool(dsn, min_size=1, max_size=2)
+    try:
+        async with pool.acquire() as con:
+            await con.execute("insert into matches (id, title, mode) values ('prune_test', 'Prune test', 'manual') "
+                              "on conflict (id) do nothing")
+            for run in range(1, 6):
+                await con.execute("insert into balls (match_id, seq, run, innings, over_no, legal, data) "
+                                  "values ('prune_test', $1, $2, 1, 0, true, '{}'::jsonb)", run, run)
+        assert await prune_old_runs(pool, "prune_test", 5, 0) == 0          # 0 keeps everything
+        assert await prune_old_runs(pool, "prune_test", 5, 2) == 3          # runs 1-3 go
+        left = await pool.fetch("select run from balls where match_id = 'prune_test' order by run")
+        assert [r["run"] for r in left] == [4, 5]
+    finally:
+        async with pool.acquire() as con:
+            await con.execute("delete from balls where match_id = 'prune_test'")
+            await con.execute("delete from matches where id = 'prune_test'")
+        await pool.close()

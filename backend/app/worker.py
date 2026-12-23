@@ -24,7 +24,7 @@ from dataclasses import dataclass, field
 
 import asyncpg
 
-from . import commentary, predictions, summary
+from . import commentary, db, predictions, summary
 from .config import settings
 from .cricket.engine import Delivery, Innings
 from .cricket.simulator import plan_innings
@@ -196,6 +196,14 @@ class MatchLoop:
         await self._event({"type": "match_start", "run": run, "teams": [home.name, away.name],
                            "battingFirst": self.batting_first.name, "state": self.state()})
         log.info("match %s: run %s, %s v %s", self.match_id, run, home.name, away.name)
+        if settings.keep_runs:
+            try:
+                gone = await db.prune_old_runs(self.pool, self.match_id, run, settings.keep_runs)
+                if gone:
+                    log.info("match %s: removed %s balls from matches before the last %s",
+                             self.match_id, gone, settings.keep_runs)
+            except Exception:  # noqa: BLE001 - pruning must never stop the match
+                log.exception("pruning old matches failed")
 
     def _start_innings_two_state(self) -> None:
         bowl1 = self._team(self.inn1.bowling_team)

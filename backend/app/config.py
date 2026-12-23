@@ -36,6 +36,16 @@ class Settings:
     innings_break: float = field(default_factory=lambda: _float("INNINGS_BREAK_SECONDS", 15))
     match_break: float = field(default_factory=lambda: _float("MATCH_BREAK_SECONDS", 20))
     overs_per_innings: int = field(default_factory=lambda: _int("OVERS_PER_INNINGS", 20))
+    # Keep only the last N matches of each match id (0 keeps everything). A small
+    # free server sets this so the always-live match cannot fill its disk.
+    keep_runs: int = field(default_factory=lambda: _int("KEEP_RUNS", 0))
+    # Database connections per app server. Each costs a Postgres process, so a
+    # 512 MB host keeps this small.
+    db_pool_min: int = field(default_factory=lambda: _int("DB_POOL_MIN", 2))
+    db_pool_max: int = field(default_factory=lambda: _int("DB_POOL_MAX", 20))
+    # Threads that hash passwords. One per CPU core is plenty; a host with a
+    # fraction of a core does best with 1 (sign-ups then finish one by one).
+    hash_threads: int = field(default_factory=lambda: _int("HASH_THREADS", 4))
 
     # The WebSocket hub
     replay_max: int = field(default_factory=lambda: _int("REPLAY_MAX_BALLS", 2000))

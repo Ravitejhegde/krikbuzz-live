@@ -47,8 +47,8 @@ async def create_pool(dsn: str | None = None, **kw) -> asyncpg.Pool:
     try:
         return await asyncpg.create_pool(
             dsn,
-            min_size=kw.pop("min_size", 2),
-            max_size=kw.pop("max_size", 20),
+            min_size=kw.pop("min_size", settings.db_pool_min),
+            max_size=kw.pop("max_size", settings.db_pool_max),
             init=_init_conn,
             command_timeout=10,
             **kw,
@@ -67,6 +67,22 @@ async def create_pool(dsn: str | None = None, **kw) -> asyncpg.Pool:
         raise RuntimeError(
             f"Could not reach Postgres at {_where(dsn)} ({e.strerror or type(e).__name__}). "
             "Is it running, and on that port?") from None
+
+
+async def prune_old_runs(pool: asyncpg.Pool, match_id: str, current_run: int, keep_runs: int) -> int:
+    """Delete balls, predictions and summaries of matches older than the last
+    `keep_runs`, and chat older than a day. Returns how many balls went."""
+    if keep_runs <= 0 or current_run <= keep_runs:
+        return 0
+    cutoff = current_run - keep_runs
+    async with pool.acquire() as con, con.transaction():
+        gone = await con.execute("delete from balls where match_id = $1 and run <= $2", match_id, cutoff)
+        await con.execute("delete from predictions where match_id = $1 and run <= $2", match_id, cutoff)
+        await con.execute("delete from innings_summaries where match_id = $1 and run <= $2", match_id, cutoff)
+        await con.execute("delete from chat_messages where match_id = $1 and created_at < now() - interval '1 day'",
+                          match_id)
+        await con.execute("delete from login_failures where at < now() - interval '1 day'")
+    return int(gone.split()[-1])
 
 
 async def migrate(pool: asyncpg.Pool) -> None:
