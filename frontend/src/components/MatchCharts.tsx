@@ -26,7 +26,8 @@ function useWidth() {
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  return [ref, Math.max(width, 280)] as const;
+  // Drawn at the measured width, however narrow; nothing is drawn until it is measured.
+  return [ref, width] as const;
 }
 
 /** Arrow keys move the reading along the chart; Escape hides it. */
@@ -112,6 +113,7 @@ function Worm({ sides }: { sides: Side[] }) {
   const ticks = Array.from({ length: top / step + 1 }, (_, i) => i * step);
   const label = sides.map((s) => `${s.inn.battingTeam} ${s.inn.runs} for ${s.inn.wickets} after ${s.inn.overs} overs`).join("; ");
   const reading = at === null ? null : stops[at];
+  if (!W) return <div className="chart" ref={box} style={{ height: H }} />;
   return (
     <div className="chart" ref={box}>
       <svg width={W} height={H} role="img" aria-label={`Runs race. ${label}. Arrow keys read it over by over.`} tabIndex={0}
@@ -170,6 +172,7 @@ function Manhattan({ sides }: { sides: Side[] }) {
     setAt(Math.max(0, Math.min(played - 1, Math.floor((e.clientX - rect.left - m.l) / slot))));
   };
   const over = (s: Side, i: number) => s.inn.overList.find((o) => o.over === i);
+  if (!W) return <div className="chart" ref={box} style={{ height: H }} />;
   return (
     <div className="chart" ref={box}>
       <svg width={W} height={H} role="img" tabIndex={0} onKeyDown={onKeyDown}
