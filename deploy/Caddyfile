@@ -1,0 +1,13 @@
+# DOMAIN comes from .env. With a real host name, Caddy gets an HTTPS certificate by itself.
+# No domain yet? A free one that points at your server's IP works: 129-146-10-20.sslip.io
+{$DOMAIN} {
+	encode zstd gzip
+	reverse_proxy api1:8000 api2:8000 {
+		# WebSockets go through as they are. Fans need not stick to one instance:
+		# any instance replays missed balls from Postgres.
+		lb_policy least_conn
+		health_uri /api/health
+		health_interval 5s
+		fail_duration 10s
+	}
+}

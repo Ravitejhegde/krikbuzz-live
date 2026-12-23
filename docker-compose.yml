@@ -1,0 +1,57 @@
+# Production-like setup: Postgres, Redis, two API instances and Caddy (HTTPS + load balancing).
+#   cp .env.example .env    # then set the secrets and DOMAIN
+#   docker compose up -d --build
+x-api: &api
+  build: .
+  env_file: .env
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+  logging: &logs
+    driver: json-file
+    options: { max-size: "10m", max-file: "3" }  # logs must not fill the disk before 31 January
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: krikbuzz
+    volumes: [pgdata:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+    logging: *logs
+
+  redis:
+    image: redis:7-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no"]  # pub/sub only, nothing to keep
+    restart: unless-stopped
+    logging: *logs
+
+  api1:
+    <<: *api
+    environment: { INSTANCE_ID: api-1 }
+
+  api2:
+    <<: *api
+    environment: { INSTANCE_ID: api-2 }
+
+  caddy:
+    image: caddy:2-alpine
+    ports: ["80:80", "443:443"]
+    environment:
+      DOMAIN: ${DOMAIN:-:80}
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+    depends_on: [api1, api2]
+    restart: unless-stopped
+    logging: *logs
+
+volumes:
+  pgdata:
+  caddy_data:
