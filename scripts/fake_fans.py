@@ -33,6 +33,7 @@ import websockets
 
 BUCKETS = ["0-5", "6-10", "11+"]
 PASSWORD = "fan-pass-123"
+SIGNUP_SPREAD = 0.0  # --signup-spread: fans arrive over this many seconds instead of all at once
 
 
 def bucket_of(runs: int) -> str:
@@ -88,6 +89,8 @@ class Lab:
         self.chat_texts_seen: set[str] = set()
         self.listen_windows: dict[str, list] = collections.defaultdict(list)
         self.tokens: dict[str, str] = {}
+        self.user_ids: dict[str, int] = {}
+        self.runs_seen: set = set()  # loops of the demo match the predictors saw
         self.browser_fans: dict[str, dict] = {}
         self.no_latency: set[str] = set()          # fans that stop reading on purpose
 
@@ -130,6 +133,8 @@ class Api:
         return r.status_code, data, r.headers
 
     async def signup(self, name: str) -> None:
+        if SIGNUP_SPREAD:
+            await asyncio.sleep(random.uniform(0, SIGNUP_SPREAD))
         self.email = f"{name.lower().replace(' ', '.')}.{uuid.uuid4().hex[:6]}@fans.test"
         s, b, _ = await self.call("POST", "/api/auth/signup", {"email": self.email, "password": PASSWORD, "name": name})
         if s not in (200, 201):
@@ -273,8 +278,11 @@ async def a_tunnel(lab: Lab, i: int, p: Persona):
     before = w.last
     await asyncio.sleep(45)  # in the tunnel
     await w.session(lab.url(i), w.last, lab.deadline)
-    missed = [g for g in w.got if before is not None and g[0] > before and not g[4]]
-    p.ok(len(missed) >= 30, f"caught up on {len(missed)} balls bowled while it was offline for 45 s")
+    missed = [g[0] for g in w.got if before is not None and g[0] > before and not g[4]]
+    # 45 s offline is 18 balls at the normal 2.5 s a ball, more on a faster test match.
+    whole = bool(missed) and missed == list(range(before + 1, before + 1 + len(missed)))
+    p.ok(whole and len(missed) >= 10,
+         f"caught up on {len(missed)} balls bowled while it was offline for 45 s" + ("" if whole else ", with holes"))
 
 
 async def a_frozen(lab: Lab, i: int, p: Persona):
@@ -456,19 +464,21 @@ async def c_predictor(lab: Lab, i: int, p: Persona, style: str):
     api = Api(lab.url(i))
     await api.signup(p.name)
     lab.tokens[p.name] = api.token
+    lab.user_ids[p.name] = api.user["id"]
     rng = random.Random(i)
     done: set = set()
     while lab.left() > 2:
         m = await api.state()
+        lab.runs_seen.add(m.get("run"))
         target = open_over(m)
-        if target and target not in done:
+        if target and (m.get("run"), *target) not in done:
             rr = m["score"]["runRate"]
             bucket = {"steady": "6-10", "random": rng.choice(BUCKETS), "reader": "11+" if rr > 9 else "6-10" if rr > 6 else "0-5"}[style]
             s, b, _ = await api.call("POST", "/api/matches/demo/predictions", {"innings": target[0], "over": target[1], "bucket": bucket})
             if s == 201:
-                done.add(target)
+                done.add((m.get("run"), *target))
             elif s in (409, 423):
-                done.add(target)  # already done, or the over started a moment ago
+                done.add((m.get("run"), *target))  # already done, or the over started a moment ago
             else:
                 p.ok(False, f"unexpected {s} predicting {target}: {b}")
         await asyncio.sleep(rng.uniform(1.0, 2.0))
@@ -479,10 +489,14 @@ async def c_predictor(lab: Lab, i: int, p: Persona, style: str):
 async def c_double_click(lab: Lab, i: int, p: Persona):
     api = Api(lab.url(i))
     await api.signup("Dev Doubleclick")
-    tries = 0
+    tries, clicked = 0, set()
     while tries < 3 and lab.left() > 10:
-        target = open_over(await api.state())
-        if target:
+        m = await api.state()
+        target = open_over(m)
+        # An over lasts 15 s at the normal ball speed, so after the 8 s pause the
+        # same over can still be open: only click overs not clicked before.
+        if target and (m.get("run"), *target) not in clicked:
+            clicked.add((m.get("run"), *target))
             body = {"innings": target[0], "over": target[1], "bucket": "6-10"}
             rs = await asyncio.gather(*(api.call("POST", "/api/matches/demo/predictions", body) for _ in range(3)))
             codes = sorted(r[0] for r in rs)
@@ -698,6 +712,9 @@ async def e_stats(lab: Lab, i: int, p: Persona):
             rows = sorted((r for c in card["innings"] for r in c["batting"]), key=lambda r: (-r["runs"], r["balls"]))
             if rows and rows[0]["name"] in a.get("answer", "") and f"{rows[0]['runs']} from {rows[0]['balls']}" in a.get("answer", ""):
                 ok = True
+            # The match loops every few minutes; right after a new start there is no top scorer yet.
+            if not any(r["balls"] for r in rows) and "no ball has been bowled" in a.get("answer", "").lower():
+                ok = True
         p.ok(s == 200 and ok, f"top scorer matches the scorecard: {a.get('answer', '')[:70]}")
         name = next((r["name"] for c in after["innings"] for r in c["batting"] if r["balls"] > 0), None)
         if name:
@@ -799,8 +816,12 @@ async def browser_fans(lab: Lab, chrome: str, personas: dict):
             await page.get_by_label("Display name").fill("Dia Dark")
             await page.get_by_label("Email").fill(f"dia.{uuid.uuid4().hex[:6]}@fans.test")
             await page.get_by_label("Password").fill(PASSWORD)
+            started = time.monotonic()
             await page.get_by_role("button", name="Create account").click()
-            await page.wait_for_timeout(800)
+            # The dialog closes once the account exists. On a host with a fraction of a
+            # CPU core, bcrypt queues behind everything else, so wait and report the time.
+            await page.get_by_role("dialog").wait_for(state="detached", timeout=90000)
+            p.note(f"account created in {time.monotonic() - started:.1f} s")
             locked = False
             for _ in range(3):
                 if not await page.get_by_role("radio", name="6\u201310").count():
@@ -900,10 +921,12 @@ async def browser_fans(lab: Lab, chrome: str, personas: dict):
                 await page.keyboard.type(api.email)
                 await page.keyboard.press("Tab")
                 await page.keyboard.type(PASSWORD)
+                started = time.monotonic()
                 await page.keyboard.press("Enter")
                 try:
-                    await page.wait_for_selector(".pred-locked, .pred .form-error", timeout=8000)
+                    await page.wait_for_selector(".pred-locked, .pred .form-error", timeout=60000)
                     p.ok(True, "picked a bucket, locked it and signed in, all by keyboard")
+                    p.note(f"signed in and locked in {time.monotonic() - started:.1f} s")
                 except Exception:  # noqa: BLE001
                     p.ok(False, "keyboard-only prediction did not finish")
             else:
@@ -1084,12 +1107,19 @@ async def verify(lab: Lab, by_key: dict) -> dict:
                 if x["points"] != expect or x["runsInOver"] != runs:
                     wrong.append(f"{key} over {x['over'] + 1}: {x['points']} pts for {x['bucket']} with {x['runsInOver']} runs (balls say {runs})")
             totals[key] = total
-        g.ok(checked >= 30 and not wrong, f"{checked} scored predictions all match the balls" + (f": {wrong[:3]}" if wrong else ""))
-        names = {by_key[k].name: k for k in totals}
-        mism = [f"{names[r['name']]} board {r['points']} vs {totals[names[r['name']]]}" for r in lb
-                if r["name"] in names and r["points"] != totals[names[r["name"]]]]
-        g.ok(len([r for r in lb if r["name"] in names]) == len(totals) and not mism,
-             "leaderboard points equal each fan's scored predictions" + (f": {mism}" if mism else ""))
+        # About 12 overs fit in a 200 s test at 2.5 s a ball, fewer when the match loops.
+        g.ok(checked >= 20 and not wrong, f"{checked} scored predictions all match the balls" + (f": {wrong[:3]}" if wrong else ""))
+        # Rows are matched by user id: names repeat when the test runs twice on one site.
+        ids = {lab.user_ids[by_key[k].name]: k for k in totals if by_key[k].name in lab.user_ids}
+        rows = {ids[r["userId"]]: r["points"] for r in lb if r.get("userId") in ids}
+        # The board counts every loop of the demo match; predictions/me lists only the
+        # current one. If the match looped during the test, earlier points are extra.
+        looped = len(lab.runs_seen) > 1
+        mism = [f"{k} board {rows.get(k)} vs {t}" for k, t in totals.items()
+                if rows.get(k) is None or (rows[k] < t if looped else rows[k] != t)]
+        g.ok(len(rows) == len(totals) and not mism,
+             ("leaderboard points include each fan's scored predictions (the match looped during the test)" if looped
+              else "leaderboard points equal each fan's scored predictions") + (f": {mism}" if mism else ""))
     # 3. Chat: accepted messages reach every listener once; blocked ones never.
     missed, twice = [], []
     for mid, m in lab.chat_sent.items():
@@ -1155,7 +1185,11 @@ async def main():
     ap.add_argument("--admin-password", default="admin-pass-123")
     ap.add_argument("--browser", default="", help="path to Chrome for the 8 browser fans")
     ap.add_argument("--server-log", action="append", help="server log file to scan for errors (repeatable)")
+    ap.add_argument("--signup-spread", type=float, default=0.0,
+                    help="sign fans up over this many seconds, like real arrivals (default: all at once)")
     args = ap.parse_args()
+    global SIGNUP_SPREAD
+    SIGNUP_SPREAD = args.signup_spread
 
     lab = Lab(args)
     by_key: dict[str, Persona] = {}
