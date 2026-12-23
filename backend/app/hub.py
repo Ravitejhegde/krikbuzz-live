@@ -231,6 +231,10 @@ class Hub:
             for t in done:
                 if t.exception() and not isinstance(t.exception(), (WebSocketDisconnect, ConnectionError)):
                     log.debug("connection ended: %r", t.exception())
+        except (WebSocketDisconnect, OSError, asyncio.TimeoutError) as e:
+            # The fan left before the greeting went out (a dropped phone, a closed
+            # tab). Nothing is lost: they reconnect with their last seq.
+            log.debug("connection ended before hello: %r", e)
         finally:
             conn.closed = True
             room.conns.discard(conn)

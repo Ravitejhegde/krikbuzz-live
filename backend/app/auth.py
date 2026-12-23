@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
+import os
 import random
-
 import re
+import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
-import anyio
 import bcrypt
 import jwt
 from fastapi import APIRouter, Depends, Request
@@ -18,25 +20,41 @@ from .errors import ApiError
 
 router = APIRouter(prefix="/api/auth", tags=["auth"])
 
-# bcrypt is slow on purpose. It runs in worker threads, at most 4 at a time,
-# so 50 people signing up at once cannot freeze the event loop that sends balls.
-_hash_limiter = anyio.CapacityLimiter(4)
 BCRYPT_ROUNDS = 10
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _lower_priority() -> None:
+    """Runs in each hashing thread: let everything else use the CPU first.
+
+    On Linux the nice value belongs to a thread, so this slows only hashing. A rush
+    of sign-ups then waits a little longer, while live balls and chat keep flowing,
+    even on a host with a tenth of a CPU core.
+    """
+    try:
+        os.setpriority(os.PRIO_PROCESS, threading.get_native_id(), 10)
+    except (AttributeError, OSError):  # not Linux, or not allowed: run as normal
+        pass
+
+
+# bcrypt is slow on purpose, so it runs in its own threads (HASH_THREADS) and never
+# on the event loop that sends balls.
+_hash_pool = ThreadPoolExecutor(max_workers=max(1, settings.hash_threads), thread_name_prefix="bcrypt",
+                                initializer=_lower_priority)
 
 
 async def hash_password(password: str) -> str:
     def work() -> str:
         return bcrypt.hashpw(password.encode(), bcrypt.gensalt(BCRYPT_ROUNDS)).decode()
 
-    return await anyio.to_thread.run_sync(work, limiter=_hash_limiter)
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, work)
 
 
 async def check_password(password: str, hashed: str) -> bool:
     def work() -> bool:
         return bcrypt.checkpw(password.encode(), hashed.encode())
 
-    return await anyio.to_thread.run_sync(work, limiter=_hash_limiter)
+    return await asyncio.get_running_loop().run_in_executor(_hash_pool, work)
 
 
 def make_token(user: dict) -> str:
@@ -97,8 +115,13 @@ async def signup(body: SignupIn, request: Request):
         raise ApiError(400, "Use a password of 8 to 128 characters.", "bad_password")
     if not 1 <= len(name) <= 40:
         raise ApiError(400, "Enter a name of up to 40 characters.", "bad_name")
+    pool = request.app.state.pool
+    # A taken email is turned away before bcrypt, so retries cost no CPU. The insert
+    # below still checks again, for two sign-ups racing each other.
+    if await pool.fetchval("select 1 from users where email = $1", email):
+        raise ApiError(409, "An account with this email already exists.", "email_taken")
     # Any "role" sent by the client is ignored: new accounts are always fans.
-    row = await request.app.state.pool.fetchrow(
+    row = await pool.fetchrow(
         "insert into users (email, name, password_hash, role) values ($1, $2, $3, 'fan') "
         "on conflict (email) do nothing returning id, email, name, role",
         email, name, await hash_password(body.password),

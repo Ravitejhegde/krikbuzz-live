@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import gzip
 import json
 import logging
+import mimetypes
 import os
 import time
 from contextlib import asynccontextmanager
@@ -13,7 +15,7 @@ from pathlib import Path
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
 from . import ask, auth, chat, db, errors, matches, predictions
 from .bus import make_bus
@@ -82,9 +84,22 @@ async def report_instance(app: FastAPI) -> None:
 app = FastAPI(title="Krikbuzz Live", version="1.0.0", lifespan=lifespan)
 errors.install(app)
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
-# Compress pages and JSON (WebSockets are not touched). Caddy also compresses in
-# production; this covers running the app on its own, for example on a PaaS.
-app.add_middleware(GZipMiddleware, minimum_size=1000)
+
+
+class ApiGZip(GZipMiddleware):
+    """Compresses API answers. The web app's files are compressed once, in web_app below,
+    instead of on every request: that matters on a host with a fraction of a CPU core."""
+
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope["path"].startswith("/api/"):
+            await super().__call__(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+# WebSockets are not touched. Caddy also compresses in production; this covers the
+# app running on its own, for example on a PaaS.
+app.add_middleware(ApiGZip, minimum_size=1000, compresslevel=6)
 for module in (auth, matches, predictions, chat, ask):
     app.include_router(module.router)
 
@@ -100,21 +115,40 @@ async def websocket(ws: WebSocket, matchId: str = "demo", since: int | None = No
 
 # ---- the web app (built React files) -------------------------------------------
 STATIC = Path(settings.static_dir).resolve()
-_index_cache: dict = {"html": None, "snap": None, "at": 0.0}
+_index_cache: dict = {"html": None, "page": "", "gz": b"", "at": 0.0}
+# Text files are gzipped once and kept in memory (the whole app is under 1 MB).
+# Fonts and images are already compressed, so they are sent as they are.
+COMPRESSIBLE = {".js", ".css", ".html", ".svg", ".json", ".webmanifest", ".txt", ".map"}
+_gz_files: dict[Path, tuple[float, bytes]] = {}
 
 
-async def _index_html(request: Request) -> str:
-    """index.html with the current score inside, so it shows before any JavaScript runs."""
+def _gzipped(file: Path) -> bytes:
+    mtime = file.stat().st_mtime
+    hit = _gz_files.get(file)
+    if hit is None or hit[0] != mtime:
+        hit = (mtime, gzip.compress(file.read_bytes(), compresslevel=9, mtime=0))
+        _gz_files[file] = hit
+    return hit[1]
+
+
+def _accepts_gzip(request: Request) -> bool:
+    return "gzip" in request.headers.get("accept-encoding", "").lower()
+
+
+async def _index_page(request: Request) -> tuple[str, bytes]:
+    """index.html with the current score inside, so it shows before any JavaScript runs,
+    and the same page gzipped. Rebuilt at most once a second, however many fans arrive."""
     mtime = (STATIC / "index.html").stat().st_mtime
     if _index_cache["html"] is None or _index_cache.get("mtime") != mtime:
-        _index_cache["html"], _index_cache["mtime"] = (STATIC / "index.html").read_text(), mtime
+        _index_cache.update(html=(STATIC / "index.html").read_text(), mtime=mtime, at=0.0)
     if time.monotonic() - _index_cache["at"] > 1:
         row = await request.app.state.pool.fetchrow("select id, last_seq, state from matches where id = 'demo'")
         snap = {"matchId": row["id"], "lastSeq": row["last_seq"], "state": row["state"]} if row else None
-        _index_cache["snap"] = json.dumps(snap).replace("</", "<\\/")
-        _index_cache["at"] = time.monotonic()
-    return _index_cache["html"].replace(
-        "</head>", f"<script>window.__SNAPSHOT__={_index_cache['snap']}</script></head>", 1)
+        snap_js = json.dumps(snap).replace("</", "<\\/")
+        page = _index_cache["html"].replace("</head>", f"<script>window.__SNAPSHOT__={snap_js}</script></head>", 1)
+        _index_cache.update(page=page, gz=gzip.compress(page.encode(), compresslevel=6, mtime=0),
+                            at=time.monotonic())
+    return _index_cache["page"], _index_cache["gz"]
 
 
 @app.get("/{path:path}", include_in_schema=False)
@@ -127,5 +161,14 @@ async def web_app(path: str, request: Request):
     if path and file.is_file() and STATIC in file.parents:
         headers = {"Cache-Control": "public, max-age=31536000, immutable"} if path.startswith("assets/") else {
             "Cache-Control": "no-cache"}
+        if file.suffix in COMPRESSIBLE:
+            headers["Vary"] = "Accept-Encoding"
+            if _accepts_gzip(request) and file.stat().st_size >= 1000:
+                media = mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+                return Response(_gzipped(file), media_type=media, headers={**headers, "Content-Encoding": "gzip"})
         return FileResponse(file, headers=headers)
-    return HTMLResponse(await _index_html(request), headers={"Cache-Control": "no-cache"})
+    page, gz = await _index_page(request)
+    headers = {"Cache-Control": "no-cache", "Vary": "Accept-Encoding"}
+    if _accepts_gzip(request):
+        return Response(gz, media_type="text/html; charset=utf-8", headers={**headers, "Content-Encoding": "gzip"})
+    return HTMLResponse(page, headers=headers)
