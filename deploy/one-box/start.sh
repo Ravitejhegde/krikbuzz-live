@@ -23,6 +23,9 @@ export DB_POOL_MAX="${DB_POOL_MAX:-6}" HASH_THREADS="${HASH_THREADS:-1}"
 export APP_ENV=production STATIC_DIR="$APP_DIR/static" PORT="${PORT:-10000}"
 # Keep the last 40 matches (about 7 hours), so the always-live match cannot fill the disk.
 export KEEP_RUNS="${KEEP_RUNS:-40}"
+# Render sets RENDER_EXTERNAL_URL. Visiting it every 5 minutes keeps the free service
+# awake, so the demo match never stops (Render sleeps after 15 quiet minutes).
+export KEEP_AWAKE_URL="${KEEP_AWAKE_URL:-${RENDER_EXTERNAL_URL:-}}"
 # Both app servers must sign tokens with the same secret.
 export JWT_SECRET="${JWT_SECRET:-$(python -c 'import secrets; print(secrets.token_urlsafe(48))')}"
 # The demo's admin login is public on purpose: the README lists it so reviewers

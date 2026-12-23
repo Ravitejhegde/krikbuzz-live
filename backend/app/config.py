@@ -46,6 +46,10 @@ class Settings:
     # Threads that hash passwords. One per CPU core is plenty; a host with a
     # fraction of a core does best with 1 (sign-ups then finish one by one).
     hash_threads: int = field(default_factory=lambda: _int("HASH_THREADS", 4))
+    # A free host that sleeps when nobody visits (Render: after 15 minutes) can be kept
+    # awake by the app visiting its own public address. Empty: no visits.
+    keep_awake_url: str = field(default_factory=lambda: os.getenv("KEEP_AWAKE_URL", ""))
+    keep_awake_seconds: float = field(default_factory=lambda: float(os.getenv("KEEP_AWAKE_SECONDS", "300")))
 
     # The WebSocket hub
     replay_max: int = field(default_factory=lambda: _int("REPLAY_MAX_BALLS", 2000))

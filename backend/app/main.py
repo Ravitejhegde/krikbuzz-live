@@ -12,6 +12,7 @@ import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
+import httpx
 from fastapi import FastAPI, Request, WebSocket
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
@@ -26,6 +27,7 @@ from .worker import Runner
 
 logging.basicConfig(level=os.getenv("LOG_LEVEL", "INFO"),
                     format="%(asctime)s %(levelname)s %(name)s: %(message)s")
+logging.getLogger("httpx").setLevel(logging.WARNING)  # one line per request is noise; failures are logged by us
 log = logging.getLogger("krikbuzz")
 
 
@@ -55,6 +57,10 @@ async def lifespan(app: FastAPI):
     tasks = [asyncio.create_task(report_instance(app))]
     if settings.run_simulator:
         tasks.append(asyncio.create_task(runner.run_forever()))
+    if settings.keep_awake_url:
+        tasks.append(asyncio.create_task(keep_awake(settings.keep_awake_url, settings.keep_awake_seconds)))
+        log.info("keep-awake: visiting %s/api/health every %.0f s", settings.keep_awake_url.rstrip("/"),
+                 settings.keep_awake_seconds)
     log.info("instance %s ready (redis: %s, ai: %s)", settings.instance_id,
              "yes" if settings.redis_url else "no", "on" if llm.enabled else "off")
     try:
@@ -66,6 +72,31 @@ async def lifespan(app: FastAPI):
         await bus.stop()
         await llm.close()
         await pool.close()
+
+
+async def keep_awake(url: str, every: float, client: httpx.AsyncClient | None = None) -> None:
+    """Visit our own health page through the public address every few minutes.
+
+    Render's free plan puts a service to sleep after 15 minutes without a request from
+    outside, and a sleeping demo wakes up with a new, empty match. A visit through the
+    public address comes in from outside like a fan's, so the service stays awake. It
+    does not depend on an outside scheduler: GitHub's scheduled workflows can run late.
+    """
+    target = url.rstrip("/") + "/api/health"
+    own = client is None
+    client = client or httpx.AsyncClient(timeout=30)
+    try:
+        while True:
+            await asyncio.sleep(every)
+            try:
+                r = await client.get(target)
+                if r.status_code != 200:
+                    log.warning("keep-awake: %s answered %s", target, r.status_code)
+            except Exception as e:  # a missed visit must never stop the app
+                log.warning("keep-awake: could not reach %s: %r", target, e)
+    finally:
+        if own:
+            await client.aclose()
 
 
 async def report_instance(app: FastAPI) -> None:

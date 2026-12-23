@@ -29,8 +29,16 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend/app ./app
 COPY --from=web /web/dist ./static
 COPY deploy/one-box/Caddyfile deploy/one-box/start.sh ./
-RUN useradd --create-home --uid 1000 user && chmod +x start.sh && chown -R user /app
+RUN python -m compileall -q app \
+ && useradd --create-home --uid 1000 user && chmod +x start.sh && chown -R user /app
 USER user
 ENV HOME=/home/user PORT=10000
+# Make the empty database now, so a restart (a deploy, or waking from sleep) only has
+# to start Postgres: every second counts on a tenth of a CPU core.
+RUN PGBIN="$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)" \
+ && "$PGBIN/initdb" -D "$HOME/pgdata" -U postgres --auth=trust -E UTF8 > /dev/null \
+ && "$PGBIN/pg_ctl" -D "$HOME/pgdata" -w -o "-c listen_addresses='' -c unix_socket_directories=/tmp" start > /dev/null \
+ && "$PGBIN/createdb" -h /tmp -U postgres krikbuzz \
+ && "$PGBIN/pg_ctl" -D "$HOME/pgdata" -w -m fast stop > /dev/null
 EXPOSE 10000
 CMD ["./start.sh"]
