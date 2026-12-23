@@ -120,6 +120,7 @@ async def status(request: Request):
         "select id, connections, is_leader, extract(epoch from now() - seen_at) as age "
         "from instances where seen_at > now() - interval '30 seconds' order by id")
     usage = await pool.fetch("select feature, calls, failures from llm_usage where day = current_date order by feature")
+    devices = await pool.fetchval("select count(*) from push_subscriptions")
     state = request.app.state
     return {
         "status": "ok", "time": now, "instance": state.settings.instance_id,
@@ -132,4 +133,7 @@ async def status(request: Request):
         "instances": [{"id": i["id"], "connections": i["connections"], "leader": i["is_leader"],
                        "seenSecondsAgo": round(float(i["age"]), 1)} for i in instances],
         "llmToday": [dict(u) for u in usage],
+        # Wicket alerts: devices signed up, and what this instance sent since it started.
+        "push": {"devices": devices, "sent": state.pusher.sent, "gone": state.pusher.gone,
+                 "failed": state.pusher.failed},
     }

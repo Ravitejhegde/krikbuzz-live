@@ -7,3 +7,7 @@ redis==5.2.1
 pyjwt==2.10.1
 bcrypt==4.2.1
 httpx==0.28.1
+# Wicket alerts by Web Push: encryption (RFC 8291) and the VAPID signature (RFC 8292).
+cryptography==50.0.1
+http-ece==1.2.3
+py-vapid==1.9.6

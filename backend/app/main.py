@@ -18,7 +18,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, Response
 
-from . import ask, auth, chat, db, errors, matches, predictions
+from . import ask, auth, chat, db, errors, matches, predictions, push
 from .bus import make_bus
 from .config import settings
 from .hub import Hub
@@ -44,7 +44,8 @@ async def lifespan(app: FastAPI):
     llm = LLM(pool)
     bus = make_bus(settings.redis_url)
     hub = Hub(pool)
-    runner = Runner(pool, bus, llm)
+    pusher = push.Pusher(pool, *await push.load_keys(pool))
+    runner = Runner(pool, bus, llm, pusher)
 
     async def on_bus(msg: dict) -> None:
         await hub.on_bus(msg)
@@ -52,7 +53,7 @@ async def lifespan(app: FastAPI):
 
     await bus.start(on_bus)
     app.state.settings, app.state.pool, app.state.llm = settings, pool, llm
-    app.state.bus, app.state.hub, app.state.runner = bus, hub, runner
+    app.state.bus, app.state.hub, app.state.runner, app.state.pusher = bus, hub, runner, pusher
 
     tasks = [asyncio.create_task(report_instance(app))]
     if settings.run_simulator:
@@ -71,6 +72,7 @@ async def lifespan(app: FastAPI):
         await hub.stop()
         await bus.stop()
         await llm.close()
+        await pusher.close()
         await pool.close()
 
 
@@ -131,7 +133,7 @@ class ApiGZip(GZipMiddleware):
 # WebSockets are not touched. Caddy also compresses in production; this covers the
 # app running on its own, for example on a PaaS.
 app.add_middleware(ApiGZip, minimum_size=1000, compresslevel=6)
-for module in (auth, matches, predictions, chat, ask):
+for module in (auth, matches, predictions, chat, ask, push):
     app.include_router(module.router)
 
 

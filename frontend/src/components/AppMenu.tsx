@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { authStore } from "../api";
-import { requireSignIn, setPrefs, useAuth, usePrefs } from "../ui";
+import { disablePush, enablePush, needsHomeScreen, pushSupported } from "../push";
+import { announce, requireSignIn, setPrefs, useAuth, usePrefs } from "../ui";
 import { Avatar } from "./Avatar";
 import { IconMore } from "./Icons";
 
@@ -11,6 +12,9 @@ export function AppMenu({ matchId }: { matchId: string }) {
   const p = usePrefs();
   const box = useRef<HTMLDivElement>(null);
   const canNotify = typeof Notification !== "undefined";
+  const canPush = pushSupported();
+  const [alertBusy, setAlertBusy] = useState(false);
+  const [alertError, setAlertError] = useState("");
 
   useEffect(() => {
     if (!open) return;
@@ -25,10 +29,36 @@ export function AppMenu({ matchId }: { matchId: string }) {
   }, [open]);
 
   const toggleAlerts = async () => {
-    if (!p.alerts && canNotify && Notification.permission !== "granted") {
-      if ((await Notification.requestPermission()) !== "granted") return;
+    setAlertError("");
+    if (!canPush) {
+      // No Web Push in this browser: alerts only while the app is open in a background tab.
+      if (!p.alerts && canNotify && Notification.permission !== "granted") {
+        if ((await Notification.requestPermission()) !== "granted") return;
+      }
+      setPrefs({ alerts: !p.alerts });
+      return;
     }
-    setPrefs({ alerts: !p.alerts });
+    setAlertBusy(true);
+    try {
+      if (p.alerts) {
+        await disablePush();
+        setPrefs({ alerts: false });
+        announce("Wicket alerts are off on this device.");
+      } else {
+        // Ask first, while the click still counts: browsers only show the question then.
+        if ((await Notification.requestPermission()) !== "granted") {
+          throw new Error("Notifications are blocked for this site. Allow them in your browser's site settings.");
+        }
+        if (!(await requireSignIn("Sign in to get wicket alerts on this device."))) return;
+        await enablePush(matchId);
+        setPrefs({ alerts: true });
+        announce("Wicket alerts are on. They arrive even when the app is closed.");
+      }
+    } catch (e) {
+      setAlertError((e as Error).message || "Could not change wicket alerts. Try again.");
+    } finally {
+      setAlertBusy(false);
+    }
   };
 
   return (
@@ -73,12 +103,25 @@ export function AppMenu({ matchId }: { matchId: string }) {
               <input type="checkbox" checked={p.paused} onChange={() => setPrefs({ paused: !p.paused })} />
               Pause the commentary feed
             </label>
-            {canNotify && (
+            {canPush ? (
+              <label className="check-row">
+                <input type="checkbox" checked={p.alerts} disabled={alertBusy} onChange={toggleAlerts} />
+                <span>
+                  Wicket alerts on this device
+                  <span className="t-3 check-hint">{alertBusy ? "Setting up…" : "Even when the app is closed"}</span>
+                </span>
+              </label>
+            ) : needsHomeScreen() ? (
+              <p className="t-3 menu-note">
+                Wicket alerts on iPhone and iPad: tap Share, then Add to Home Screen, and turn them on in the app there.
+              </p>
+            ) : canNotify && (
               <label className="check-row">
                 <input type="checkbox" checked={p.alerts} onChange={toggleAlerts} />
                 Wicket alerts in a background tab
               </label>
             )}
+            {alertError && <p className="form-error" role="alert">{alertError}</p>}
           </div>
           <div className="menu-section menu-foot">
             <a href="/status" className="t-3">System status</a>

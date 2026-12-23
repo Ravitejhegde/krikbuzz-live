@@ -322,6 +322,9 @@ class MatchLoop:
                 await self._attach(seq, data, self.lines[idx])
             else:
                 self.waiting[(self.plan_id, idx)] = (seq, data)
+        if facts.get("wicket") and self.runner.pusher:
+            # Alerts go out in the background: the next ball never waits for them.
+            self._spawn(self.runner.pusher.wicket(self.match_id, data))
         if over_event:
             await self._event({**over_event, "seq": seq})
         if facts["inningsComplete"]:
@@ -389,8 +392,9 @@ class MatchLoop:
 
 
 class Runner:
-    def __init__(self, pool: asyncpg.Pool, bus, llm: LLM) -> None:
+    def __init__(self, pool: asyncpg.Pool, bus, llm: LLM, pusher=None) -> None:
         self.pool, self.bus, self.llm = pool, bus, llm
+        self.pusher = pusher  # sends wicket alerts (push.Pusher); only the ball writer uses it
         self.is_leader = False
         self.loops: dict[str, MatchLoop] = {}
         self._acks: dict[str, asyncio.Future] = {}

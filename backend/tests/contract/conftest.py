@@ -52,7 +52,9 @@ def base_url():
     env = {**os.environ, "DATABASE_URL": dsn, "BALL_INTERVAL_SECONDS": str(INTERVAL),
            "INNINGS_BREAK_SECONDS": "1", "MATCH_BREAK_SECONDS": "1", "LLM_API_KEY": "",
            "REDIS_URL": os.getenv("TEST_REDIS_URL", ""), "INSTANCE_ID": "test", "LOG_LEVEL": "WARNING",
-           "STATIC_DIR": "/nonexistent"}
+           "STATIC_DIR": "/nonexistent",
+           # Wicket alerts may also go to the fake push service the tests run on this machine.
+           "PUSH_HOSTS": "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com,127.0.0.1"}
     log = open("/tmp/krikbuzz-test-server.log", "w")
     proc = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", str(port),
                              "--ws-per-message-deflate", "false"],

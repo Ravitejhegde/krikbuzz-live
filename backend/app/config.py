@@ -50,6 +50,12 @@ class Settings:
     # awake by the app visiting its own public address. Empty: no visits.
     keep_awake_url: str = field(default_factory=lambda: os.getenv("KEEP_AWAKE_URL", ""))
     keep_awake_seconds: float = field(default_factory=lambda: float(os.getenv("KEEP_AWAKE_SECONDS", "300")))
+    # Wicket alerts (Web Push): the push services the server may send to (host or a
+    # parent domain), and a contact the push services can reach, as VAPID asks.
+    push_hosts: list = field(default_factory=lambda: [h.strip().lower() for h in os.getenv(
+        "PUSH_HOSTS", "fcm.googleapis.com,push.services.mozilla.com,notify.windows.com,push.apple.com"
+    ).split(",") if h.strip()])
+    push_contact: str = field(default_factory=lambda: os.getenv("PUSH_CONTACT", "mailto:admin@krikbuzz.live"))
 
     # The WebSocket hub
     replay_max: int = field(default_factory=lambda: _int("REPLAY_MAX_BALLS", 2000))

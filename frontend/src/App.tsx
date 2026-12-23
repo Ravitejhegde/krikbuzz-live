@@ -10,7 +10,9 @@ import { SignInSheet } from "./components/SignInSheet";
 import { StatusPage } from "./components/StatusPage";
 import { tabPanelProps, Tabs, type TabDef } from "./components/Tabs";
 import { dismissal, spoken, surname } from "./format";
+import { authStore } from "./api";
 import { getMatchStore, useMatch, type MatchStore, type MatchView } from "./live/matchStore";
+import { pushSupported, resyncPush } from "./push";
 import { announce, prefs, useAnnouncement } from "./ui";
 
 type Tab = "live" | "card" | "chat" | "ranks" | "ask";
@@ -79,7 +81,9 @@ function MatchCentre() {
         else if (b.wicket) announce(`Wicket. ${spoken(b)}`);
         else if (b.overEnded) announce(`End of over ${b.over + 1}: ${b.overRuns} runs. ${b.score.battingTeam} ${b.score.runs} for ${b.score.wickets}.`);
       }
-      if (p.alerts && b.wicket && document.hidden && typeof Notification !== "undefined" && Notification.permission === "granted") {
+      // With Web Push the server sends wicket alerts; this is for browsers without it.
+      if (p.alerts && !pushSupported() && b.wicket && document.hidden && typeof Notification !== "undefined"
+        && Notification.permission === "granted") {
         const title = `Wicket: ${surname(b.wicket.playerOut)} ${dismissal(b)}`;
         const body = `${b.score.battingTeam} ${b.score.runs}/${b.score.wickets} (${b.score.overs} ov)`;
         navigator.serviceWorker?.ready
@@ -88,6 +92,11 @@ function MatchCentre() {
       }
     });
   }, [store]);
+
+  // Alerts on: tell the server about this device again (it may have restarted).
+  useEffect(() => {
+    if (prefs.get().alerts && authStore.get()) resyncPush(matchId).catch(() => undefined);
+  }, [matchId]);
 
   // Unread chat: messages newer than the newest one shown while chat was open.
   const chatOpen = wide ? rail === "chat" : tab === "chat";

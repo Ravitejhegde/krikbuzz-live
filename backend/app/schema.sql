@@ -119,3 +119,21 @@ create table if not exists instances (
     is_leader    boolean not null default false,
     seen_at      timestamptz not null default now()
 );
+
+-- Wicket alerts (Web Push). One VAPID key pair for the whole site, made on first
+-- start so every app server signs with it, and one row per browser that asked.
+create table if not exists push_keys (
+    id          int primary key default 1 check (id = 1),
+    private_pem text not null,
+    public_key  text not null
+);
+create table if not exists push_subscriptions (
+    endpoint   text primary key,                -- the browser's address at its push service
+    user_id    bigint not null references users(id) on delete cascade,
+    match_id   text not null,
+    p256dh     text not null,                   -- the browser's key: alerts are encrypted for it
+    auth       text not null,
+    created_at timestamptz not null default now()
+);
+create index if not exists push_subscriptions_by_match on push_subscriptions (match_id);
+create index if not exists push_subscriptions_by_user on push_subscriptions (user_id, created_at);
