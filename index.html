@@ -1,0 +1,579 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Krikbuzz Live: a live T20 match centre</title>
+<meta name="description" content="A live T20 match centre where every fan gets every ball within a second. Commentary, predictions, chat, Ask the match and wicket alerts. Built with FastAPI, Postgres, Redis and React.">
+<meta name="theme-color" content="#0B1A33">
+<link rel="icon" href="img/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="img/apple-touch-icon.png">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Krikbuzz Live: a live T20 match centre">
+<meta property="og:description" content="Every fan gets every ball within a second. A simulated match runs all day: watch it live.">
+<meta property="og:url" content="https://ravitejhegde.github.io/krikbuzz-live/">
+<meta property="og:image" content="https://ravitejhegde.github.io/krikbuzz-live/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="fonts/barlow-condensed-latin-700-normal.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preconnect" href="https://krikbuzz-live-j4r9.onrender.com" crossorigin>
+<style>
+@font-face { font-family: "Barlow"; font-weight: 400; font-display: swap; src: url(fonts/barlow-latin-400-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 500; font-display: swap; src: url(fonts/barlow-latin-500-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow"; font-weight: 600; font-display: swap; src: url(fonts/barlow-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 600; font-display: swap; src: url(fonts/barlow-condensed-latin-600-normal.woff2) format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-weight: 700; font-display: swap; src: url(fonts/barlow-condensed-latin-700-normal.woff2) format("woff2"); }
+
+:root {
+  --night: #0B1A33;
+  --night-2: #16294A;
+  --night-line: rgb(255 255 255 / 0.12);
+  --night-ink-2: #A9B9D0;
+  --cyan: #22D3EE;
+  --cyan-ink: #04232B;
+  --teal: #0E7490;
+  --page: #EDF1F7;
+  --paper: #FFFFFF;
+  --ink: #0B1A33;
+  --ink-2: #44526A;
+  --rule: #CDD5E0;
+  --rule-soft: #E4E9F0;
+  --live: #D62839;
+  --wicket: #C21C2B;
+  --four: #1F5FBF;
+  --six: #6F42C1;
+  --amber: #F2B544;
+  --cond: "Barlow Condensed", "Arial Narrow", sans-serif;
+  --text: "Barlow", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --wrap: 1120px;
+}
+
+* { box-sizing: border-box; }
+html { -webkit-text-size-adjust: 100%; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 400 1.0625rem/1.6 var(--text); }
+img { display: block; max-width: 100%; height: auto; }
+a { color: var(--teal); text-underline-offset: 0.18em; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--cyan); outline-offset: 3px; border-radius: 4px; }
+.wrap { max-width: var(--wrap); margin: 0 auto; padding: 0 24px; }
+.skip { position: absolute; left: 12px; top: -48px; background: var(--paper); color: var(--ink); padding: 8px 12px; z-index: 10; }
+.skip:focus { top: 12px; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+
+/* ---- night: header, hero, footer ---------------------------------------------- */
+.night { background: var(--night); color: #FFFFFF; }
+.night a { color: #FFFFFF; }
+.masthead { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 20px; padding-bottom: 20px; }
+.brand { display: flex; align-items: center; gap: 10px; font: 700 1.5rem/1 var(--cond); text-decoration: none; letter-spacing: 0.01em; }
+.brand img { width: 32px; height: 32px; }
+.masthead nav { display: flex; gap: 24px; font-weight: 500; }
+.masthead nav a { text-decoration: none; color: var(--night-ink-2); }
+.masthead nav a:hover { color: #FFFFFF; }
+
+.hero { padding-top: 40px; padding-bottom: 72px; }
+.hero h1 { margin: 0; max-width: 24ch; font: 700 clamp(2.625rem, 5.6vw, 4.75rem)/0.98 var(--cond); letter-spacing: -0.01em; text-wrap: balance; }
+.lede { max-width: 58ch; margin: 20px 0 0; color: var(--night-ink-2); font-size: 1.1875rem; }
+
+/* The score bug: the live match, as a broadcast graphic */
+.bug { margin-top: 40px; background: var(--night-2); border-top: 4px solid var(--cyan); }
+.bug-top { display: flex; align-items: center; gap: 14px; padding: 12px 24px; border-bottom: 1px solid var(--night-line); color: var(--night-ink-2); font-size: 0.9375rem; }
+.live { display: inline-flex; align-items: center; gap: 8px; color: #FFFFFF; font-weight: 600; }
+.live::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--live); }
+body[data-conn="reconnecting"] .live::before, body[data-conn="connecting"] .live::before, body[data-conn="waking"] .live::before { background: var(--amber); }
+.bug-seq { margin-left: auto; font-variant-numeric: tabular-nums; }
+.bug-teams { padding: 18px 24px 6px; }
+.team-row { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 16px; }
+.team-row + .team-row { margin-top: 6px; }
+.code { min-width: 3.4em; padding: 3px 8px; border-radius: 4px; background: var(--team, #475569); color: #FFFFFF; font: 700 1rem/1.2 var(--cond); text-align: center; letter-spacing: 0.04em; }
+.tname { font: 600 clamp(1.5rem, 3vw, 2.125rem)/1.1 var(--cond); }
+.score { font: 700 clamp(3.25rem, 8.5vw, 6.5rem)/1 var(--cond); font-variant-numeric: tabular-nums; }
+.score small { margin-left: 10px; font-size: 0.34em; font-weight: 600; color: var(--night-ink-2); }
+.team-row.other .tname { color: var(--night-ink-2); }
+.team-row.other .score { font-size: clamp(1.75rem, 3.6vw, 2.75rem); color: var(--night-ink-2); }
+.team-row.other .score.yet { font: 600 1.25rem/1.2 var(--cond); }
+.team-row.other .score small { font-size: 0.55em; }
+.chase { margin: 10px 24px 0; padding-bottom: 18px; color: var(--cyan); font: 600 clamp(1.25rem, 2.4vw, 1.625rem)/1.2 var(--cond); }
+.bug-over { display: flex; align-items: center; gap: 16px; padding: 14px 24px; border-top: 1px solid var(--night-line); }
+.bug-over > span { color: var(--night-ink-2); font-size: 0.9375rem; white-space: nowrap; }
+.balls { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; list-style: none; min-height: 36px; }
+.balls li { display: grid; place-items: center; min-width: 36px; height: 36px; padding: 0 6px; border-radius: 18px; background: rgb(255 255 255 / 0.1); font: 700 1.0625rem/1 var(--cond); }
+.balls .four { background: var(--four); }
+.balls .six { background: var(--six); }
+.balls .wicket { background: var(--wicket); }
+.balls .extra { background: var(--amber); color: #2A1B00; }
+.line { display: grid; grid-template-columns: 3.2em 1fr; gap: 12px; margin: 0; padding: 14px 24px; border-top: 1px solid var(--night-line); font-size: 1.0625rem; }
+.line b { font: 700 1.125rem/1.5 var(--cond); color: var(--night-ink-2); font-variant-numeric: tabular-nums; }
+.crease { display: flex; flex-wrap: wrap; gap: 8px 28px; padding: 12px 24px 16px; border-top: 1px solid var(--night-line); color: var(--night-ink-2); font-size: 0.9375rem; }
+.crease strong { color: #FFFFFF; font-weight: 600; }
+.status { margin: 14px 0 0; color: var(--night-ink-2); font-size: 0.9375rem; }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 28px; }
+.score { white-space: nowrap; }
+.btn { display: inline-flex; align-items: center; min-height: 48px; padding: 0 22px; border-radius: 10px; font-weight: 600; font-size: 1.0625rem; text-decoration: none; }
+.night .btn-primary, .btn-primary { background: var(--cyan); color: var(--cyan-ink); }
+.btn-primary:hover { background: #67E8F9; }
+.night .btn-quiet { color: #FFFFFF; box-shadow: inset 0 0 0 1.5px rgb(255 255 255 / 0.45); }
+.btn-quiet:hover { box-shadow: inset 0 0 0 1.5px #FFFFFF; }
+
+@keyframes arrive { from { transform: scale(0.6); opacity: 0; } to { transform: none; opacity: 1; } }
+.balls li.new { animation: arrive 280ms ease-out; }
+@media (prefers-reduced-motion: reduce) { .balls li.new { animation: none; } }
+
+/* ---- light sections ------------------------------------------------------------ */
+section.block { padding: 80px 0; }
+section.block + section.block { border-top: 1px solid var(--rule); }
+.block h2 { margin: 0 0 12px; font: 700 clamp(2rem, 3.6vw, 2.75rem)/1.05 var(--cond); }
+.block .intro { max-width: 62ch; margin: 0 0 36px; color: var(--ink-2); }
+.paper { background: var(--paper); }
+
+.phones { display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; margin: 0; padding: 0; list-style: none; }
+.phones figure { margin: 0; }
+.phones img { border-radius: 26px; border: 1px solid var(--rule); background: var(--night); }
+.phones figcaption { margin-top: 14px; color: var(--ink-2); font-size: 0.9375rem; line-height: 1.5; }
+.phones figcaption strong { display: block; color: var(--ink); font-size: 1.0625rem; }
+.laptop { margin: 48px 0 0; }
+.laptop img { border-radius: 12px; border: 1px solid var(--rule); }
+.laptop figcaption { margin-top: 14px; color: var(--ink-2); font-size: 0.9375rem; }
+
+.features { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 48px; margin: 0; }
+.features div { padding: 18px 0; border-top: 1px solid var(--rule); }
+.features dt { font-weight: 600; font-size: 1.125rem; }
+.features dd { margin: 4px 0 0; color: var(--ink-2); max-width: 46ch; }
+
+.steps { display: grid; grid-template-columns: repeat(5, 1fr); gap: 0; margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.steps li { position: relative; padding: 0 20px 0 0; counter-increment: step; }
+.steps li::before { content: counter(step); display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; background: var(--night); color: #FFFFFF; font: 700 1.25rem/1 var(--cond); }
+.steps li::after { content: ""; position: absolute; top: 20px; left: 48px; right: 8px; height: 2px; background: var(--rule); }
+.steps li:last-child::after { display: none; }
+.steps h3 { margin: 16px 0 4px; font-size: 1.125rem; font-weight: 600; }
+.steps p { margin: 0; color: var(--ink-2); font-size: 0.9375rem; }
+.steps code, .note code, td code { font: 500 0.875em/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--ink); background: var(--rule-soft); padding: 2px 5px; border-radius: 4px; }
+.note { max-width: 70ch; margin: 40px 0 0; padding-left: 18px; border-left: 4px solid var(--cyan); }
+
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+caption { text-align: left; }
+th, td { text-align: left; vertical-align: top; padding: 14px 16px 14px 0; border-top: 1px solid var(--rule); }
+thead th { border-top: 0; padding-top: 0; color: var(--ink-2); font-weight: 500; font-size: 0.9375rem; }
+td.num { font: 700 1.625rem/1.1 var(--cond); white-space: nowrap; }
+td.num span { display: block; margin-top: 2px; font: 400 0.9375rem/1.4 var(--text); color: var(--ink-2); white-space: normal; }
+tbody th { font-weight: 600; width: 34%; }
+
+.stack { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0 48px; margin: 0; }
+.stack div { display: grid; grid-template-columns: 9.5em 1fr; gap: 16px; padding: 14px 0; border-top: 1px solid var(--rule); }
+.stack dt { color: var(--ink-2); }
+.stack dd { margin: 0; font-weight: 500; }
+
+.try { display: grid; grid-template-columns: 1.2fr 1fr; gap: 48px; align-items: start; }
+.login { margin: 0; padding: 20px 24px; background: var(--paper); border: 1px solid var(--rule); border-radius: 10px; }
+.login div { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; }
+.login div + div { border-top: 1px solid var(--rule-soft); }
+.login dt { color: var(--ink-2); }
+.login dd { margin: 0; font-weight: 600; }
+.links { margin: 0; padding: 0; list-style: none; }
+.links li { padding: 10px 0; border-top: 1px solid var(--rule); }
+.links li:first-child { border-top: 0; padding-top: 0; }
+.links a { font-weight: 600; }
+.links span { display: block; color: var(--ink-2); font-size: 0.9375rem; }
+
+footer.night { padding: 40px 0 48px; color: var(--night-ink-2); font-size: 0.9375rem; }
+footer.night p { margin: 0; }
+footer.night p + p { margin-top: 8px; }
+footer.night strong { color: #FFFFFF; font-weight: 600; }
+
+/* ---- narrow screens ------------------------------------------------------------ */
+@media (max-width: 960px) {
+  .phones { grid-template-columns: repeat(4, 240px); overflow-x: auto; scroll-snap-type: x mandatory; padding-bottom: 12px; }
+  .phones li { scroll-snap-align: start; }
+  .steps { grid-template-columns: 1fr; gap: 24px; }
+  .steps li { display: grid; grid-template-columns: 40px 1fr; column-gap: 16px; padding: 0; }
+  .steps li::before { grid-row: span 2; }
+  .steps li::after { top: 48px; bottom: -20px; left: 19px; right: auto; width: 2px; height: auto; }
+  .steps h3 { margin-top: 8px; }
+  .try { grid-template-columns: 1fr; gap: 32px; }
+}
+@media (max-width: 720px) {
+  .wrap { padding: 0 16px; }
+  .masthead nav .wide { display: none; }
+  .hero { padding-top: 20px; padding-bottom: 56px; }
+  .bug { margin-left: -16px; margin-right: -16px; }
+  .bug-top, .bug-teams, .bug-over, .line, .crease { padding-left: 16px; padding-right: 16px; }
+  .chase { margin-left: 16px; margin-right: 16px; }
+  .bug-over { align-items: flex-start; flex-direction: column; gap: 10px; }
+  section.block { padding: 56px 0; }
+  .features, .stack { grid-template-columns: 1fr; }
+  .stack div { grid-template-columns: 8em 1fr; }
+  tbody th { width: auto; }
+  th, td { display: block; padding-right: 0; }
+  tbody td { border-top: 0; padding-top: 0; }
+  thead { display: none; }
+}
+</style>
+</head>
+<body data-conn="connecting">
+<a class="skip" href="#main">Skip to the content</a>
+
+<header class="night">
+  <div class="wrap masthead">
+    <a class="brand" href="./"><img src="img/icon.svg" alt="" width="32" height="32">Krikbuzz Live</a>
+    <nav aria-label="Main">
+      <a class="wide" href="#how">How it works</a>
+      <a class="wide" href="https://krikbuzz-live-j4r9.onrender.com">Live app</a>
+      <a href="https://github.com/Ravitejhegde/krikbuzz-live">Code on GitHub</a>
+    </nav>
+  </div>
+</header>
+
+<main id="main">
+  <section class="night hero" aria-labelledby="hero-title">
+    <div class="wrap">
+      <h1 id="hero-title">A live T20 match centre where no fan misses a ball</h1>
+      <p class="lede">A simulated match is bowled ball by ball, all day. Every fan gets each ball within a second, and a fan who loses signal gets every missed ball back, in order. Below is that match, coming from the live server now.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://krikbuzz-live-j4r9.onrender.com">Open the live match</a>
+        <a class="btn btn-quiet" href="https://github.com/Ravitejhegde/krikbuzz-live">Read the code</a>
+      </div>
+
+      <div class="bug" role="group" aria-label="Live match score">
+        <div class="bug-top">
+          <span class="live">Live</span>
+          <span id="bug-match">T20, simulated</span>
+          <span class="bug-seq" id="bug-seq" title="Every ball gets a number one higher than the last"></span>
+        </div>
+        <div class="bug-teams">
+          <div class="team-row" id="row-bat"><span class="code">&nbsp;</span><span class="tname">Waiting for the first ball</span><span class="score"></span></div>
+          <div class="team-row other" id="row-other"><span class="code">&nbsp;</span><span class="tname"></span><span class="score"></span></div>
+        </div>
+        <p class="chase" id="chase">&nbsp;</p>
+        <div class="bug-over"><span>This over</span><ol class="balls" id="balls" aria-label="Balls in this over"></ol></div>
+        <p class="line"><b id="line-label"></b><span id="line-text">The commentary for each ball appears here.</span></p>
+        <div class="crease" id="crease"></div>
+      </div>
+      <p class="status" id="status" role="status">Connecting to the live server.</p>
+
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="phone-title">
+    <div class="wrap">
+      <h2 id="phone-title">Made for a phone in a crowd</h2>
+      <p class="intro">The score shows before anything else loads, the app works offline, and it can be installed like any other app. These are screenshots of the real app.</p>
+      <ul class="phones">
+        <li><figure><img src="img/live.webp" width="780" height="1688" loading="lazy" alt="The Live screen: score bar, batters and bowler, the last balls, a prediction card and the commentary."><figcaption><strong>Live</strong>Score, batters, the latest balls and a line of commentary for each one.</figcaption></figure></li>
+        <li><figure><img src="img/card.webp" width="780" height="1688" loading="lazy" alt="The Scorecard screen with the runs race chart and runs per over."><figcaption><strong>Scorecard and charts</strong>The runs race and runs per over, built from the same stored balls.</figcaption></figure></li>
+        <li><figure><img src="img/ask.webp" width="780" height="1688" loading="lazy" alt="Ask the match: two questions answered with numbers from the scorecard."><figcaption><strong>Ask the match</strong>Questions in plain words, typed or spoken. Every number comes from the scorecard.</figcaption></figure></li>
+        <li><figure><img src="img/live-dark.webp" width="780" height="1688" loading="lazy" alt="The Live screen in dark mode."><figcaption><strong>Dark mode</strong>Follows the phone's setting, along with its text size.</figcaption></figure></li>
+      </ul>
+      <figure class="laptop">
+        <img src="img/desktop.webp" width="2160" height="1350" loading="lazy" alt="The app on a laptop: the match on the left, the prediction card and Ask the match on the right.">
+        <figcaption>On a laptop the fan panels, chat, leaderboard and Ask, sit beside the match.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section class="block paper" aria-labelledby="fans-title">
+    <div class="wrap">
+      <h2 id="fans-title">What a fan can do</h2>
+      <p class="intro">Everything below works on the live link.</p>
+      <dl class="features">
+        <div><dt>Follow every ball</dt><dd>The score, the batters at the crease, the bowler and a commentary line for each ball, within a second.</dd></div>
+        <div><dt>Catch up after a drop</dt><dd>Back from a tunnel, the app gets every missed ball in order and sums them up on one card.</dd></div>
+        <div><dt>Predict the next over</dt><dd>Pick the runs before the over starts: 10 points for the right range, 3 for the one beside it.</dd></div>
+        <div><dt>Climb the leaderboard</dt><dd>Points add up, and the ranking updates after every over.</dd></div>
+        <div><dt>Chat with other fans</dt><dd>Every message is checked for abuse first, and spam is slowed to 5 messages in 10 seconds.</dd></div>
+        <div><dt>Ask the match</dt><dd>Who is the top scorer? What do they need? Answers come from the stored balls, never from guesswork.</dd></div>
+        <div><dt>Get wicket alerts</dt><dd>A notification on the phone or laptop when a wicket falls, even with the app closed.</dd></div>
+        <div><dt>Read it your way</dt><dd>Larger text, dark mode, full keyboard use, and a screen reader can announce each ball.</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="block" id="how" aria-labelledby="how-title">
+    <div class="wrap">
+      <h2 id="how-title">How one ball reaches every fan</h2>
+      <p class="intro">Every ball gets a number one higher than the last. A fan's app only has to remember one thing: the number of the last ball it showed.</p>
+      <ol class="steps">
+        <li><h3>The ball worker bowls it</h3><p>One process writes every ball, in one database transaction. <code>worker.py</code></p></li>
+        <li><h3>Postgres stores it</h3><p>Saved with its number before any fan sees it. <code>balls</code></p></li>
+        <li><h3>The bus carries it</h3><p>After the commit, Redis pub/sub takes it to every server. <code>bus.py</code></p></li>
+        <li><h3>Each server sends it</h3><p>One loop per fan sends every ball after the last one that fan got. <code>hub.py</code></p></li>
+        <li><h3>The phone shows it</h3><p>Skips repeats, fetches any gap and remembers the number. <code>matchStore.ts</code></p></li>
+      </ol>
+      <p class="note">When a fan loses signal, the app reconnects with <code>since=N</code>, its last number. The same loop then sends ball N+1, N+2 and so on, then the live balls. There is no separate replay mode, so no ball can fall between replay and live.</p>
+    </div>
+  </section>
+
+  <section class="block paper" aria-labelledby="proof-title">
+    <div class="wrap">
+      <h2 id="proof-title">Tested and measured</h2>
+      <p class="intro">Each claim on this page has a test or a measurement behind it. The numbers are in the repository's docs.</p>
+      <table>
+        <thead><tr><th scope="col">Test</th><th scope="col">Result</th></tr></thead>
+        <tbody>
+          <tr><th scope="row">Load test: 2 servers and Redis</th><td class="num">3,000 of 3,000 clients<span>got every ball within a second; the slowest took 516 ms</span></td></tr>
+          <tr><th scope="row">The live site, checked from GitHub Actions</th><td class="num">50 of 50 viewers<span>got every ball; median 12 ms, slowest 25 ms</span></td></tr>
+          <tr><th scope="row">40 fake fans on a host held to a tenth of a CPU and 512 MB</th><td class="num">146 of 146 checks<span>flaky 4G, tunnels, spam, abuse, races, slow 3G and keyboard only</span></td></tr>
+          <tr><th scope="row">Automated tests</th><td class="num">747 passing<span>698 backend unit tests, 22 contract tests against a real server, 27 frontend tests</span></td></tr>
+          <tr><th scope="row">Phone speed, Lighthouse on slow 4G</th><td class="num">98 out of 100<span>first load 109 KB</span></td></tr>
+          <tr><th scope="row">Accessibility, axe-core</th><td class="num">0 problems<span>on 22 screens, light and dark</span></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="block" aria-labelledby="stack-title">
+    <div class="wrap">
+      <h2 id="stack-title">Built with</h2>
+      <p class="intro">Plain, well-known parts, chosen so one ordered stream of balls stays simple to reason about.</p>
+      <dl class="stack">
+        <div><dt>Backend</dt><dd>Python, FastAPI, asyncpg</dd></div>
+        <div><dt>Database</dt><dd>Postgres</dd></div>
+        <div><dt>Between servers</dt><dd>Redis pub/sub</dd></div>
+        <div><dt>Live updates</dt><dd>WebSocket with replay from the last number</dd></div>
+        <div><dt>Frontend</dt><dd>React 18, TypeScript, Vite, installable app</dd></div>
+        <div><dt>Wicket alerts</dt><dd>Web Push, encrypted for each device</dd></div>
+        <div><dt>AI</dt><dd>Any OpenAI-compatible model, checked against the stored balls</dd></div>
+        <div><dt>Hosting and checks</dt><dd>Docker on Render, GitHub Actions</dd></div>
+      </dl>
+    </div>
+  </section>
+
+  <section class="block paper" aria-labelledby="try-title">
+    <div class="wrap try">
+      <div>
+        <h2 id="try-title">Try it yourself</h2>
+        <p class="intro">Open the live app and sign in with the demo fan to predict, chat and ask. Anyone can also sign up.</p>
+        <dl class="login">
+          <div><dt>Email</dt><dd>fan@krikbuzz.live</dd></div>
+          <div><dt>Password</dt><dd>fan-pass-123</dd></div>
+        </dl>
+      </div>
+      <ul class="links">
+        <li><a href="https://krikbuzz-live-j4r9.onrender.com">Open the live app</a><span>The match never stops. After a restart, the first visit can take about a minute.</span></li>
+        <li><a href="https://krikbuzz-live-j4r9.onrender.com/status">Status page</a><span>Which server is bowling, and how long ago the last ball was.</span></li>
+        <li><a href="https://github.com/Ravitejhegde/krikbuzz-live">Code on GitHub</a><span>README, tests and the load test scripts.</span></li>
+        <li><a href="https://github.com/Ravitejhegde/krikbuzz-live/blob/main/ARCHITECTURE.md">Architecture notes</a><span>Every design choice, and what breaks first at 100,000 fans.</span></li>
+      </ul>
+    </div>
+  </section>
+</main>
+
+<footer class="night">
+  <div class="wrap">
+    <p><strong>Krikbuzz Live</strong> by <a href="https://github.com/Ravitejhegde">Ravitej Hegde</a>, built for India AI Open 2026, Round 2.</p>
+    <p>A portfolio project. The match is simulated, and its teams and players are made up. Not affiliated with any cricket board, broadcaster or score app.</p>
+  </div>
+</footer>
+
+<script>
+(() => {
+  const params = new URLSearchParams(location.search);
+  const API = (params.get("api") || "https://krikbuzz-live-j4r9.onrender.com").replace(/\/$/, "");
+  const TEAMS = {
+    Tigers: { code: "TIG", color: "#C2410C" }, Kites: { code: "KIT", color: "#1D4ED8" },
+    Rhinos: { code: "RHI", color: "#475569" }, Comets: { code: "COM", color: "#0E7490" },
+  };
+  const $ = (id) => document.getElementById(id);
+  const team = (n) => TEAMS[n] || { code: (n || "").slice(0, 3).toUpperCase(), color: "#475569" };
+  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+  const num = (n) => Number(n).toLocaleString("en-IN");
+
+  let lastSeq = 0, run = null, innings = null, overBalls = [], ws = null, tries = 0, quietTimer = null, retryTimer = null;
+  let firstInnings = null, matchStatus = "live", result = null;
+
+  function kind(b) {
+    if (b.wicket) return "wicket";
+    if (b.isSix) return "six";
+    if (b.isFour) return "four";
+    if (b.extraType) return "extra";
+    return b.runs.total === 0 ? "dot" : "run";
+  }
+  function symbol(b) {
+    if (b.wicket) return "W";
+    if (b.extraType === "wide") return `${b.runs.extras > 1 ? b.runs.extras : ""}wd`;
+    if (b.extraType === "noball") return `${b.runs.bat ? b.runs.bat : ""}nb`;
+    if (b.extraType === "legbye" || b.extraType === "bye") return `${b.runs.extras}${b.extraType === "legbye" ? "lb" : "b"}`;
+    return b.runs.total === 0 ? "\u2022" : String(b.runs.total);
+  }
+  function spoken(b) {
+    if (b.wicket) return "wicket";
+    if (b.isSix) return "six";
+    if (b.isFour) return "four";
+    if (b.extraType) return symbol(b);
+    return b.runs.total === 0 ? "dot ball" : plural(b.runs.total, "run", "runs");
+  }
+
+  function setStatus(mode, text) {
+    document.body.dataset.conn = mode;
+    if ($("status").textContent !== text) $("status").textContent = text;
+  }
+
+  function paintRow(el, name, score, overs) {
+    const t = team(name);
+    const code = el.querySelector(".code");
+    code.textContent = name ? t.code : "\u00a0";
+    code.style.setProperty("--team", t.color);
+    el.querySelector(".tname").textContent = name || "";
+    const s = el.querySelector(".score");
+    s.textContent = score;
+    if (overs) { const small = document.createElement("small"); small.textContent = `${overs} ov`; s.append(small); }
+  }
+
+  function paintScore(sc) {
+    if (!sc) return;
+    paintRow($("row-bat"), sc.battingTeam, `${sc.runs}/${sc.wickets}`, sc.overs);
+    if (sc.innings === 2 && firstInnings) {
+      paintRow($("row-other"), sc.bowlingTeam, `${firstInnings.runs}/${firstInnings.wickets}`, firstInnings.overs);
+    } else {
+      paintRow($("row-other"), sc.bowlingTeam, "Yet to bat", "");
+    }
+    $("row-other").querySelector(".score").classList.toggle("yet", !(sc.innings === 2 && firstInnings));
+    let chase;
+    if (result) chase = result;
+    else if (matchStatus === "innings_break") chase = `Innings break. ${sc.battingTeam} made ${sc.runs}/${sc.wickets}.`;
+    else if (sc.innings === 2 && sc.target) {
+      const need = sc.need != null ? sc.need : sc.target - sc.runs;
+      const left = sc.ballsLeft != null ? sc.ballsLeft : sc.maxOvers * 6 - sc.legalBalls;
+      chase = `${sc.battingTeam} need ${plural(need, "run", "runs")} from ${plural(left, "ball", "balls")}`;
+    } else chase = `First innings, run rate ${Number(sc.runRate || 0).toFixed(2)}`;
+    $("chase").textContent = chase;
+  }
+
+  function paintCrease(c) {
+    const box = $("crease");
+    box.textContent = "";
+    if (!c) return;
+    for (const p of c.batters || []) {
+      const span = document.createElement("span");
+      const strong = document.createElement("strong");
+      strong.textContent = `${p.name}${p.onStrike ? "*" : ""}`;
+      span.append(strong, ` ${p.runs} (${p.balls})`);
+      box.append(span);
+    }
+    if (c.bowler) {
+      const span = document.createElement("span");
+      const strong = document.createElement("strong");
+      strong.textContent = c.bowler.name;
+      span.append("Bowling ", strong, ` ${c.bowler.wickets}/${c.bowler.runs} (${c.bowler.overs})`);
+      box.append(span);
+    }
+  }
+
+  function paintOver(fresh) {
+    const list = $("balls");
+    list.textContent = "";
+    overBalls.forEach((b, i) => {
+      const li = document.createElement("li");
+      li.className = kind(b) + (fresh && i === overBalls.length - 1 ? " new" : "");
+      li.textContent = symbol(b);
+      li.title = `${b.label}: ${spoken(b)}`;
+      li.setAttribute("aria-label", `${b.label}, ${spoken(b)}`);
+      list.append(li);
+    });
+  }
+
+  function paintLine(b) {
+    $("line-label").textContent = b.label || "";
+    $("line-text").textContent = b.commentary || `${b.bowler} to ${b.batter}, ${spoken(b)}.`;
+  }
+
+  function takeState(st) {
+    if (!st) return;
+    firstInnings = st.firstInnings || null;
+    matchStatus = st.status || "live";
+    result = st.result || null;
+    if (st.run != null && st.run !== run) { run = st.run; overBalls = []; }
+    $("bug-match").textContent = run ? `T20, simulated, match ${num(run)}` : "T20, simulated";
+    paintScore(st.score);
+    paintCrease(st.crease);
+  }
+
+  function takeBall(b, live) {
+    if (b.seq <= lastSeq) return;
+    lastSeq = b.seq;
+    if (b.run !== run) { run = b.run; firstInnings = null; result = null; matchStatus = "live"; overBalls = []; }
+    if (b.innings !== innings) { innings = b.innings; overBalls = []; }
+    if (overBalls.length && overBalls[overBalls.length - 1].over !== b.over) overBalls = [];
+    overBalls.push(b);
+    if (live) {
+      matchStatus = b.inningsComplete ? (b.innings === 1 ? "innings_break" : "finished") : "live";
+      if (b.innings === 1 && b.inningsComplete) firstInnings = b.score;
+    }
+    $("bug-seq").textContent = `Ball ${num(b.seq)}`;
+    $("bug-match").textContent = `T20, simulated, match ${num(run)}`;
+    paintScore(b.score);
+    paintCrease(b.crease);
+    paintOver(live);
+    paintLine(b);
+  }
+
+  async function getJSON(path) {
+    const r = await fetch(API + path, { cache: "no-store" });
+    if (!r.ok) throw new Error(String(r.status));
+    return r.json();
+  }
+
+  async function start() {
+    clearTimeout(retryTimer);
+    try {
+      const { match } = await getJSON("/api/matches/demo");
+      takeState({ ...match.state, run: match.run, status: match.status, result: match.result, firstInnings: match.firstInnings, score: match.score });
+      const from = Math.max(0, match.lastSeq - 8);
+      const page = await getJSON(`/api/matches/demo/balls?since=${from}&limit=12`);
+      for (const b of page.balls) takeBall(b, false);
+      connect();
+    } catch (e) {
+      setStatus("waking", "The live server is starting up. After a restart this takes about a minute.");
+      retryTimer = setTimeout(start, 6000);
+    }
+  }
+
+  function quietWatch() {
+    clearTimeout(quietTimer);
+    quietTimer = setTimeout(() => { if (ws) ws.close(); }, 9000);
+  }
+
+  function connect() {
+    if (ws) { ws.onclose = null; ws.close(); }
+    const url = `${API.replace(/^http/, "ws")}/ws?matchId=demo&since=${lastSeq}`;
+    const sock = new WebSocket(url);
+    ws = sock;
+    sock.onopen = () => { tries = 0; quietWatch(); };
+    sock.onmessage = (ev) => {
+      quietWatch();
+      let m;
+      try { m = JSON.parse(ev.data); } catch { return; }
+      if (m.type === "hello") {
+        if (m.latestSeq < lastSeq) {
+          // The demo server restarted with a fresh database: numbers began again from 1.
+          lastSeq = 0; run = null; innings = null; overBalls = [];
+          sock.onclose = null; sock.close(); start(); return;
+        }
+        if (m.state) takeState(m.state);
+        setStatus("live", "This is the real match, coming from the live server now.");
+      } else if (m.type === "ball") {
+        takeBall(m, true);
+        setStatus("live", "This is the real match, coming from the live server now.");
+      } else if (m.type === "commentary" && m.seq === lastSeq) {
+        $("line-text").textContent = m.commentary;
+      } else if ((m.type === "innings_start" || m.type === "innings_end" || m.type === "match_start") && m.state) {
+        takeState(m.state);
+      } else if (m.type === "gap") {
+        sock.onclose = null; sock.close(); lastSeq = 0; start();
+      }
+    };
+    sock.onclose = () => {
+      clearTimeout(quietTimer);
+      if (ws !== sock) return;
+      ws = null;
+      const wait = Math.min(15000, 1000 * 2 ** tries++) * (1 + Math.random() * 0.5);
+      setStatus("reconnecting", navigator.onLine === false
+        ? "You are offline. The score will catch up when you are back."
+        : "The connection dropped. Reconnecting, and the missed balls will follow.");
+      retryTimer = setTimeout(connect, wait);
+    };
+  }
+
+  window.addEventListener("online", () => { if (!ws) connect(); });
+  start();
+})();
+</script>
+</body>
+</html>
