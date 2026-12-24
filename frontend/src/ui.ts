@@ -49,21 +49,32 @@ export function useSheet() {
 
 // ---- reading settings --------------------------------------------------------------
 export type Announce = "key" | "every" | "off";
-type Prefs = { announce: Announce; paused: boolean; alerts: boolean };
+type Prefs = { announce: Announce; paused: boolean; alerts: boolean; largeText: boolean };
 const PREFS_KEY = "krikbuzz.prefs";
+const DEFAULTS: Prefs = { announce: "key", paused: false, alerts: false, largeText: false };
 const loadPrefs = (): Prefs => {
   try {
-    return { announce: "key", paused: false, alerts: false, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+    return { ...DEFAULTS, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
   } catch {
-    return { announce: "key", paused: false, alerts: false };
+    return DEFAULTS;
   }
 };
+
+/** Larger text: every size is in rem, so one class on <html> makes all text an eighth bigger. */
+function applyTextSize(large: boolean) {
+  document.documentElement.classList.toggle("text-lg", large);
+}
+
 export const prefs = createStore<Prefs>(loadPrefs());
+// Before the first paint, so the page does not jump when it is on.
+applyTextSize(prefs.get().largeText);
+
 export function setPrefs(patch: Partial<Prefs>) {
   const next = { ...prefs.get(), ...patch };
   prefs.set(next);
+  if ("largeText" in patch) applyTextSize(next.largeText);
   try {
-    localStorage.setItem(PREFS_KEY, JSON.stringify({ announce: next.announce, alerts: next.alerts }));
+    localStorage.setItem(PREFS_KEY, JSON.stringify({ announce: next.announce, alerts: next.alerts, largeText: next.largeText }));
   } catch {
     /* ignore */
   }

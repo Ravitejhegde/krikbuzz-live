@@ -100,6 +100,10 @@ export function AppMenu({ matchId }: { matchId: string }) {
           </fieldset>
           <div className="menu-section">
             <label className="check-row">
+              <input type="checkbox" checked={p.largeText} onChange={() => setPrefs({ largeText: !p.largeText })} />
+              Larger text
+            </label>
+            <label className="check-row">
               <input type="checkbox" checked={p.paused} onChange={() => setPrefs({ paused: !p.paused })} />
               Pause the commentary feed
             </label>
