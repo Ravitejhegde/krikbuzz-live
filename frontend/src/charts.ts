@@ -69,8 +69,6 @@ export function columnPath(x0: number, width: number, top: number, base: number,
     + `Q${x0 + width},${top} ${x0 + width},${top + r}V${base}Z`;
 }
 
-export const ordinal = (n: number) => {
-  const s = ["th", "st", "nd", "rd"];
-  const v = n % 100;
-  return `${n}${s[(v - 20) % 10] || s[v] || s[0]}`;
-};
+// Lives with the other text helpers so screens outside the Scorecard can use it
+// without loading the chart code.
+export { ordinal } from "./format";

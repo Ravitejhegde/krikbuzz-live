@@ -11,6 +11,7 @@
  *   polling: the WebSocket is blocked (some office networks); ask every 2 s instead
  */
 import { useSyncExternalStore } from "react";
+import { buildRecap, gapRecap, RECAP_MIN, type Recap } from "../recap";
 import { api } from "../api";
 import type { Ball, ChatMessage, ConnState, InningsSummary, MatchState, Scorecard } from "../types";
 import { backoffMs, checkBall } from "./ballChecker";
@@ -18,7 +19,6 @@ import { backoffMs, checkBall } from "./ballChecker";
 const MAX_BALLS = 400;
 const SILENCE_MS = 6000;
 const OFFLINE_AFTER_MS = 30000;
-const LONG_GAP = 30;
 
 export interface OverResult {
   innings: number;
@@ -27,14 +27,6 @@ export interface OverResult {
   bucket: string;
   predictions: number;
   correct: number;
-}
-
-export interface MissedSummary {
-  balls: number;
-  runs: number;
-  wickets: number;
-  fromLabel: string;
-  toLabel: string;
 }
 
 export interface MatchView {
@@ -48,7 +40,7 @@ export interface MatchView {
   overResult: OverResult | null;
   overVersion: number; // goes up after every scored over
   summaries: InningsSummary[];
-  missed: MissedSummary | null;
+  missed: Recap | null; // "While you were away", after a drop or a return to the app
   wicket: Ball | null; // newest wicket, shown for 2 s
   savedAt: number | null; // when the offline copy was saved
   loaded: boolean;
@@ -70,7 +62,7 @@ export class MatchStore {
   private pending = new Map<number, Ball>();
   private heldChat: ChatMessage[] = [];
   private catchUpTarget = 0;
-  private catchUpStats: { runs: number; wickets: number; balls: number; from: string } | null = null;
+  private catchUp: { lastSeen?: Ball; balls: Ball[] } | null = null;
   private hiddenTimer: number | undefined;
   private stopped = false;
   private announcer: ((ball: Ball) => void) | null = null;
@@ -115,9 +107,11 @@ export class MatchStore {
   async start() {
     window.addEventListener("online", this.onOnline);
     window.addEventListener("offline", this.onOffline);
+    window.addEventListener("pagehide", this.onPageHide);
     document.addEventListener("visibilitychange", this.onVisibility);
     window.setInterval(this.watch, 1000);
-    await this.loadRecent();
+    // Read what this device showed last time before loadRecent saves over it.
+    await this.loadRecent(this.lastSeen());
     this.connect();
     this.loadChat();
   }
@@ -127,26 +121,41 @@ export class MatchStore {
     this.ws?.close();
     window.removeEventListener("online", this.onOnline);
     window.removeEventListener("offline", this.onOffline);
+    window.removeEventListener("pagehide", this.onPageHide);
     document.removeEventListener("visibilitychange", this.onVisibility);
   }
 
-  private async loadRecent() {
+  /** The run and ball this device last showed, from its saved copy. */
+  private lastSeen(): { run: number; seq: number } | null {
+    const saved = this.loadSaved();
+    return saved?.state && saved.lastSeq ? { run: saved.state.run, seq: saved.lastSeq } : null;
+  }
+
+  private async loadRecent(seen: { run: number; seq: number } | null = null) {
     try {
       const id = this.view.matchId;
       // The scorecard needs nothing from the other two requests, so it is asked for at the same time.
       const cardReq = api<Scorecard>(`/api/matches/${id}/scorecard`).catch(() => null);
       const m = await api<{ match: { lastSeq: number; run: number; state: MatchState } }>(`/api/matches/${id}`);
-      const since = Math.max(0, m.match.lastSeq - 150);
-      const page = await api<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=200`);
       const run = m.match.run;
+      // A fan back on the same match also gets every ball since they left (and the one
+      // they saw last), for the "While you were away" card.
+      const back = seen && seen.run === run && seen.seq < m.match.lastSeq ? seen.seq : null;
+      const since = Math.max(0, Math.min(m.match.lastSeq - 150, back === null ? Infinity : back - 1));
+      const page = await api<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=${MAX_BALLS}`);
       const balls = page.balls.filter((b) => b.run === run);
+      let missed: Recap | null = null;
+      if (back !== null) {
+        const away = balls.filter((b) => b.seq > back);
+        if (away.length >= RECAP_MIN) missed = buildRecap(away, balls.find((b) => b.seq === back));
+      }
       const card = await cardReq;
       const fresh = card && card.run === run ? card : null;
       // Kept for offline use, even by a fan who never opened the Scorecard screen.
       if (fresh) saveCard(id, fresh);
       this.set({
         state: m.match.state, balls, lastSeq: page.balls.length ? page.balls[page.balls.length - 1].seq : m.match.lastSeq,
-        summaries: fresh?.summaries ?? [], loaded: true, savedAt: null,
+        summaries: fresh?.summaries ?? [], loaded: true, savedAt: null, missed,
       });
       this.save();
     } catch {
@@ -262,8 +271,12 @@ export class MatchStore {
     this.set({ conn: "offline" });
     this.downSince = this.downSince || Date.now();
   };
+  // Saved when the fan leaves, so the next visit knows exactly which balls they missed.
+  private onPageHide = () => this.save();
+
   private onVisibility = () => {
     if (document.hidden) {
+      this.save();
       // A phone in a pocket does not need live balls. Close after 30 s to
       // save battery; on return, the missed balls are replayed.
       this.hiddenTimer = window.setTimeout(() => {
@@ -293,8 +306,7 @@ export class MatchStore {
         if (have > 0 && behind > 0) {
           // Keep showing the old score until the missed balls replay, so the
           // score and the feed never disagree.
-          const last = this.view.balls[this.view.balls.length - 1];
-          this.catchUpStats = { runs: 0, wickets: 0, balls: 0, from: last?.label ?? "" };
+          this.catchUp = { lastSeen: this.view.balls[this.view.balls.length - 1], balls: [] };
           this.set({ conn: "catching_up", catchingUp: behind, state: this.view.state ?? msg.state });
         } else {
           this.set({ conn: "live", catchingUp: 0, state: msg.state ?? this.view.state });
@@ -330,7 +342,7 @@ export class MatchStore {
         return;
       case "gap":
         // Away for too long to replay every ball: jump ahead and say so.
-        this.set({ lastSeq: msg.to, balls: [], missed: { balls: msg.to - msg.from, runs: 0, wickets: 0, fromLabel: "", toLabel: "" } });
+        this.set({ lastSeq: msg.to, balls: [], missed: gapRecap(msg.to - msg.from) });
         return;
       default:
         return; // ping, pong
@@ -397,16 +409,14 @@ export class MatchStore {
       if (state && b.run !== state.run) {
         balls = [];
         newRun = true;
+        // A new match began in the gap: the card covers this match only.
+        if (this.catchUp) this.catchUp = { balls: [] };
       }
       balls = [...balls, b];
       lastSeq = b.seq;
       state = deriveState(state, b);
       if (b.wicket) wicket = b;
-      if (this.catchUpStats) {
-        this.catchUpStats.balls += 1;
-        this.catchUpStats.runs += b.runs.total;
-        this.catchUpStats.wickets += b.wicket ? 1 : 0;
-      }
+      this.catchUp?.balls.push(b);
       if (this.view.conn === "live") this.announcer?.(b);
     }
     if (balls.length > MAX_BALLS) balls = balls.slice(-MAX_BALLS);
@@ -422,11 +432,9 @@ export class MatchStore {
       patch.catchingUp = left;
       if (left === 0) {
         patch.conn = "live";
-        const s = this.catchUpStats;
-        if (s && s.balls > LONG_GAP) {
-          patch.missed = { balls: s.balls, runs: s.runs, wickets: s.wickets, fromLabel: s.from, toLabel: incoming[incoming.length - 1].label };
-        }
-        this.catchUpStats = null;
+        const c = this.catchUp;
+        if (c && c.balls.length >= RECAP_MIN) patch.missed = buildRecap(c.balls, c.lastSeen);
+        this.catchUp = null;
         // Caught up with the moment we connected: the server's state is exact
         // again (it also knows about breaks and new innings we did not see).
         if (this.helloState && lastSeq === this.catchUpTarget) patch.state = this.helloState;

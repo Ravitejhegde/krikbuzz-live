@@ -6,6 +6,7 @@ import { team } from "../teams";
 import { usePrefs } from "../ui";
 import { MiniScorecard } from "./MiniScorecard";
 import { PredictionCard } from "./PredictionCard";
+import { RecapCard } from "./RecapCard";
 
 const PAGE = 60;
 
@@ -130,17 +131,9 @@ export function Feed({ view, store, withPrediction }: { view: MatchView; store: 
     // Focusable so keyboard users can scroll it with the arrow keys.
     <div className="scroll" ref={box} onScroll={onScroll} tabIndex={0} role="region" aria-label="Live">
       <div className="stack">
+        {view.missed && <RecapCard recap={view.missed} onClose={() => store.clearMissed()} />}
         <MiniScorecard view={view} />
         {withPrediction && <PredictionCard view={view} />}
-        {view.missed && (
-          <div className="notice" role="status">
-            <span>
-              <b>Caught up.</b> You missed {view.missed.balls} ball{view.missed.balls === 1 ? "" : "s"} ({view.missed.fromLabel}–{view.missed.toLabel})
-              {view.missed.runs || view.missed.wickets ? `: ${view.missed.runs} runs, ${view.missed.wickets} wkt${view.missed.wickets === 1 ? "" : "s"}` : ""}.
-            </span>
-            <button type="button" className="btn-text" onClick={() => store.clearMissed()}>Dismiss</button>
-          </div>
-        )}
         <section className="module commentary" aria-labelledby="commentary-h" ref={list}>
           <div className="module-head">
             <h2 className="title" id="commentary-h">Commentary</h2>
