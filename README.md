@@ -40,6 +40,8 @@ the only thing an admin can do: bowl the next balls now.
 | Bonus: PWA offline scorecard | Done. App opens offline and shows the saved score and scorecard | `frontend/public/sw.js` |
 | Bonus: Voice Ask | Done in browsers with speech recognition (Chrome, Edge, Safari) | `components/Ask.tsx` |
 | Bonus: Wicket alerts | Done. Web Push: a notification on the phone or laptop even when the app is closed. Each alert is encrypted for that device (RFC 8291) and signed with the server's VAPID key (RFC 8292). Chrome, Edge, Firefox and Safari; iPhone and iPad after Add to Home Screen | `push.py`, `public/sw.js`, `src/push.ts` |
+| Extra: While you were away | After a network drop, a locked phone or closing the app, a fan who missed an over or more gets one card: the score then and now, each wicket, fifties, boundaries, the best over and the result. Built only from the stored balls, so it cannot invent a number | `recap.ts`, `components/RecapCard.tsx`, `live/matchStore.ts` |
+| Extra: Larger text | A menu switch makes all text an eighth bigger. Every size is in rem, so the browser's own text-size setting works too | `styles.css`, `ui.ts` |
 | Extra: Match charts | Runs race (worm) for both innings, runs per over (Manhattan) with wickets, and partnerships, in the Scorecard tab. Hover or use the arrow keys to read them; every number is also in a table. Colours checked for colour blindness | `components/MatchCharts.tsx`, `charts.ts`, `cricket/scorecard.py` |
 
 ## Run it
@@ -145,7 +147,7 @@ set `DATABASE_URL`, and `REDIS_URL` if you run more than one instance.
 | Rules, simulator, scorecard, partnerships, AI guards, moderation, web files, Web Push, scorecard cache | `cd backend && pytest tests/unit` | 696 |
 | Contract tests: a real server on a fresh database, and a fake push service for wicket alerts | `cd backend && pytest tests/contract` | 22 |
 | Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 20 (the pruning and push delivery tests need this machine, so they run only locally) |
-| Client ball checker, backoff, scorer's notation, chart maths, push key, batter order | `cd frontend && npm test` | 21 |
+| Client ball checker, backoff, scorer's notation, chart maths, push key, batter order, catch-up card (on real engine balls) | `cd frontend && npm test` | 27 |
 | Speed on a phone (Lighthouse, slow 4G, balls at the live speed) | `npx lighthouse http://localhost:8000/ --only-categories=performance` | score 98, first load 109 KB (was 90 and 205 KB; see "Small and fast on a phone" in ARCHITECTURE.md) |
 | Fan-out load test | `python scripts/loadtest.py --url https://... --clients 50 --reconnect 0.2` | |
 | 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md); 148 of 148 again on 24 Dec after the new look (one instance) |
@@ -222,6 +224,7 @@ The AI features use an OpenAI-compatible API (Gemini by default). How AI was use
 | 23 Dec | Claude | The live link showed "502 Bad Gateway" | GitHub's scheduled visits never ran, so Render put the demo to sleep and the first visitor waited while it woke. Now the app visits itself every 5 minutes, and the empty database is made when the image is built, so a restart is ready in about half the time |
 | 23 Dec | Claude | Wicket alerts by Web Push, and the match charts | Checked with unit and contract tests (a fake push service decrypts what the server sends), end to end in Chrome, axe-core (0 problems), and the dataviz colour validator. Team colours failed as chart colours (Rhinos grey, Comets teal too close), so charts use three tested hues |
 | 24 Dec | Claude | A new look ("Night match": navy, cyan, white cards, less text) and a lighter first load | Measured before and after with Lighthouse (score 90 to 98, first load 205 KB to 109 KB), axe-core (0 problems) and the 40 fake fans (148 of 148). Found and fixed: the batter rows swapped at every single, the page jumped when a match ended, the scorecard cache grew by one card per match, and the leaderboard said "Match 12" while it adds up every replay |
+| 24 Dec | Claude | The "While you were away" card and Larger text, from research into what fans dislike in score apps | Tested on real engine balls (a fixture made by `scripts/make_recap_fixture.py`), then in Chrome: a 7-second network drop, closing and reopening the app, and a plain reload (no card). Found and fixed: closing the page saved over the last ball seen, a wrapped wicket line, and the chart code being pulled into the first load |
 | | | | |
 
 Add a row whenever you use AI. The walkthrough will ask about this code, so read

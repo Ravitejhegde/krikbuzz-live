@@ -298,3 +298,20 @@ Lighthouse on a phone (slow 4G, a 4 times slower CPU), balls at the live speed, 
 - **Bounded server memory.** The shared scorecard cache keeps the newest 8 cards (`CardCache` in
   `matches.py`). It used to keep one per match, which grows for weeks on a demo that plays match
   after match.
+
+### While you were away
+
+Score apps make a returning fan scroll back through the commentary. Here, a fan who missed an over
+or more gets one card instead. It reuses the replay: the balls a reconnecting fan is sent, or, for a
+fan who closed the app, every ball since the last one this device showed (saved when the page is
+hidden or closed, and fetched with the first page of balls). `buildRecap` in `recap.ts` turns them
+into the score then and now, each wicket, fifties, boundaries, the best whole over and the result.
+It reads only the stored balls, with no AI, so it cannot show a number that did not happen. It is
+tested on balls from the real engine (`scripts/make_recap_fixture.py`).
+
+### Text size
+
+Every font size and text line height is in rem, so the browser's own text-size setting works. The
+menu's Larger text switch puts one class on `<html>` that adds an eighth on top. Boxes sized by a
+line of text (team rows, the status line) are in rem too, so they grow with it. Checked with text
+on and off on a 360 px phone and a laptop: nothing overflows, and axe-core finds 0 problems.

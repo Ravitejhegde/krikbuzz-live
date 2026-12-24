@@ -88,6 +88,12 @@ Use the numbers you measured (`docs/load-test-results.md`):
   `App.tsx` imports every screen, and the service worker caches built files as they are fetched. An
   offline test opened the Scorecard tab with the network off: it loaded from the cache and showed
   the saved card.
+- *How does the "While you were away" card know what I missed?* Because every ball has a number.
+  A fan who reconnects is sent every missed ball in order (the replay), and the card is built from
+  those same balls. A fan who closed the app has the last ball number saved on the phone, so the
+  first page of balls starts there. `buildRecap` in `recap.ts` only reads stored balls: no AI.
+- *Why rem instead of px?* So the phone's own text-size setting works. The Larger text switch then
+  only changes one value on `<html>`.
 - *Where do the batters' figures in the mini scorecard come from?* The engine adds them to every
   ball (`Innings.crease()` in `cricket/engine.py`); the client never adds anything up.
 - *Where does the live link run?* One container on Render's free plan (a tenth of a CPU core,
