@@ -243,18 +243,21 @@ flowchart LR
 
 ## Frontend design
 
-The screen works like a TV score bug over a printed scorebook:
+The look is "Night match": a navy TV score bug on top, white cards on a cool grey page below.
 
-- **One dark score bug** on every screen: both teams with crests, the chase ("need 38 in 23"), CRR,
-  RRR and the connection state (LIVE, RECONNECTING, CATCHING UP, OFFLINE). A wicket replaces the chase
-  line for two seconds.
-- **Quiet pages below**: hairline tables with tabular figures, scorecard conventions (c), †, "c & b",
-  fall of wickets, O-M-R-W. Colour is used only for what happened: blue fours, violet sixes, red
-  wickets, and each team's colour.
-- **Phone**: five tabs under the score bug. **Laptop**: Live and Scorecard on the left; the prediction
-  box, chat, leaderboard and Ask in a right rail, so fans can predict while reading.
-- Fonts (Barlow, Barlow Condensed) ship with the app: no font CDN, and the app looks the same offline.
-- Every colour pair is checked for 4.5:1 contrast in light and dark mode; axe-core runs on 22 views.
+- **One navy score bug** on every screen: both teams with crests, the chase ("need 38 in 23") in
+  cyan, CRR, RRR and the connection state (a red LIVE pill, or Reconnecting, Catching up, Offline).
+  A wicket replaces the chase line for two seconds. Its height never changes, so the page under it
+  does not jump when a match ends or starts.
+- **Cards below**: rounded white cards with a soft shadow, not boxes drawn with lines; tables with
+  tabular figures and scorecard conventions (c), †, "c & b", fall of wickets, O-M-R-W. Colour is used
+  only for what happened: blue fours, violet sixes, red wickets, each team's colour, and cyan for
+  what is live or chosen.
+- **Little text**: headings in sentence case, no small capitals, and no sentences explaining the app.
+- **Phone**: five tabs in the score bug. **Laptop**: Live and Scorecard on the left; the prediction
+  box and a card with chat, leaderboard and Ask on the right, so fans can predict while reading.
+- Dark mode has its own navy colours, not an inverted light mode. Every colour pair is checked for
+  4.5:1 contrast in both; axe-core finds 0 problems on 22 views.
 - **Match charts** in the Scorecard tab: the runs race (both innings' running totals on one axis, a dot
   for each wicket), runs per over (one column per team per over, wickets on top) and partnerships.
   They are plain SVG drawn from the scorecard the server already sends: no chart library and no extra
@@ -264,3 +267,34 @@ The screen works like a TV score bug over a printed scorebook:
   chart colours (Rhinos are grey, and Comets' teal sits too close to it), so charts use three hues
   that pass in every pairing, in light and dark mode: Tigers orange, Kites blue, Comets teal, and
   Rhinos take whichever of the three their opponent is not using (`teamHues` in `charts.ts`).
+  They were checked again on the navy dark-mode card (#0F1A2B) and still pass.
+
+### Small and fast on a phone
+
+Lighthouse on a phone (slow 4G, a 4 times slower CPU), balls at the live speed, median of 5 runs:
+
+| | Before (23 Dec) | After (24 Dec) |
+| --- | --- | --- |
+| Performance score | 90 | 98 |
+| First paint | 2.2 s | 1.4 s |
+| Largest paint | 2.7 s | 2.0 s |
+| Layout shift | 0.087 | 0.009 |
+| First load | 205 KB | 109 KB |
+
+- **One font file.** Text uses the phone's own font (San Francisco, Roboto, Segoe UI), so there is
+  nothing to download. Only Barlow Condensed bold ships, for scores: 22 KB instead of five files
+  (111 KB). It is part of the app, so scores look the same offline.
+- **Screens load when needed.** Scorecard, Chat, Leaderboard, Ask and the status page are separate
+  files (7 KB less JavaScript before the first paint). When the page is idle they are fetched in the
+  background, so tabs open at once and the service worker keeps them for offline use. A screen that
+  cannot load shows a Reload button instead of a blank app.
+- **A new ball renders one row.** Commentary rows are memoised, and rows off screen are not laid out
+  or painted (`content-visibility`).
+- **Nothing jumps.** Placeholders are as tall as the cards they stand for, the two batters keep their
+  rows when the strike changes (`stableOrder` in `format.ts`), and the recent-balls row is there
+  before the balls arrive.
+- **Start-up asks in parallel.** The scorecard is fetched at the same time as the match and kept for
+  offline use, so the offline scorecard works even for a fan who never opened that tab.
+- **Bounded server memory.** The shared scorecard cache keeps the newest 8 cards (`CardCache` in
+  `matches.py`). It used to keep one per match, which grows for weeks on a demo that plays match
+  after match.

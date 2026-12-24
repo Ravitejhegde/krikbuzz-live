@@ -34,7 +34,7 @@ the only thing an admin can do: bowl the next balls now.
 | M5 Fan chat | Done. Realtime, 5 messages per 10 s (429), AI moderation with 422 | `chat.py`, `moderation.py` |
 | M6a AI commentary | Done. One line per ball from ball data only, checked, never blocks the feed | `commentary.py` |
 | M6b Ask the match | Done. Numbers from stored data only; refuses what the data cannot answer | `ask.py` |
-| M7 Product quality | Done. Broadcast-style score bug, mini scorecard (batters, bowler, partnership, last wicket), recent balls, full scorecard; phone tabs and a laptop layout with a right rail; loading, empty, error and offline states; keyboard tabs; screen reader announcements; dark mode. axe-core finds 0 problems on 22 views | `frontend/src` |
+| M7 Product quality | Done. Navy broadcast-style score bug with white cards ("Night match"), mini scorecard (batters, bowler, partnership, last wicket), recent balls, full scorecard; phone tabs and a laptop layout with a right rail; loading, empty, error and offline states; keyboard tabs; screen reader announcements; dark mode. axe-core finds 0 problems on 22 views | `frontend/src` |
 | G1 Two instances + Redis | Done and tested, including killing the instance that bowls | `bus.py`, `docker-compose.yml` |
 | G2 Innings summary | Done. 3 highlights from the scorecard, reworded by AI when available | `summary.py` |
 | Bonus: PWA offline scorecard | Done. App opens offline and shows the saved score and scorecard | `frontend/public/sw.js` |
@@ -142,12 +142,13 @@ set `DATABASE_URL`, and `REDIS_URL` if you run more than one instance.
 
 | What | Command | Count |
 | --- | --- | --- |
-| Rules, simulator, scorecard, partnerships, AI guards, moderation, web files, Web Push | `cd backend && pytest tests/unit` | 693 |
+| Rules, simulator, scorecard, partnerships, AI guards, moderation, web files, Web Push, scorecard cache | `cd backend && pytest tests/unit` | 696 |
 | Contract tests: a real server on a fresh database, and a fake push service for wicket alerts | `cd backend && pytest tests/contract` | 22 |
 | Same contract tests against the live site | `BASE_URL=https://... ADMIN_EMAIL=... ADMIN_PASSWORD=... pytest tests/contract` | 20 (the pruning and push delivery tests need this machine, so they run only locally) |
-| Client ball checker, backoff, scorer's notation, chart maths, push key | `cd frontend && npm test` | 18 |
+| Client ball checker, backoff, scorer's notation, chart maths, push key, batter order | `cd frontend && npm test` | 21 |
+| Speed on a phone (Lighthouse, slow 4G, balls at the live speed) | `npx lighthouse http://localhost:8000/ --only-categories=performance` | score 98, first load 109 KB (was 90 and 205 KB; see "Small and fast on a phone" in ARCHITECTURE.md) |
 | Fan-out load test | `python scripts/loadtest.py --url https://... --clients 50 --reconnect 0.2` | |
-| 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md) |
+| 40 fake fans in different situations (flaky 4G, tunnels, spam, abuse, races, slow 3G, keyboard only…) | `python scripts/fake_fans.py --urls http://a,http://b --browser /path/to/chrome` | 149, see [docs/fake-fans-test.md](docs/fake-fans-test.md); 148 of 148 again on 24 Dec after the new look (one instance) |
 | The same 40 fans against the free-plan container, held to 0.1 CPU and 512 MB | `python scripts/fake_fans.py --urls http://127.0.0.1:10000 --signup-spread 30 ...` | 146 of 146, see [docs/free-host-test.md](docs/free-host-test.md) |
 
 On the live site (from GitHub Actions, 23 December): 19 contract tests passed, and 50 viewers got
@@ -220,6 +221,7 @@ The AI features use an OpenAI-compatible API (Gemini by default). How AI was use
 | 23 Dec | Claude | Free hosting: the one-container image for Render, tested held to 0.1 CPU and 512 MB with the 40 fans | Found and fixed: two app servers used 743 MB; bcrypt during a sign-up rush delayed live balls by up to 5 s (now a low-priority thread); a fan leaving before the first message logged a server error; every file was gzipped again on every request |
 | 23 Dec | Claude | The live link showed "502 Bad Gateway" | GitHub's scheduled visits never ran, so Render put the demo to sleep and the first visitor waited while it woke. Now the app visits itself every 5 minutes, and the empty database is made when the image is built, so a restart is ready in about half the time |
 | 23 Dec | Claude | Wicket alerts by Web Push, and the match charts | Checked with unit and contract tests (a fake push service decrypts what the server sends), end to end in Chrome, axe-core (0 problems), and the dataviz colour validator. Team colours failed as chart colours (Rhinos grey, Comets teal too close), so charts use three tested hues |
+| 24 Dec | Claude | A new look ("Night match": navy, cyan, white cards, less text) and a lighter first load | Measured before and after with Lighthouse (score 90 to 98, first load 205 KB to 109 KB), axe-core (0 problems) and the 40 fake fans (148 of 148). Found and fixed: the batter rows swapped at every single, the page jumped when a match ended, the scorecard cache grew by one card per match, and the leaderboard said "Match 12" while it adds up every replay |
 | | | | |
 
 Add a row whenever you use AI. The walkthrough will ask about this code, so read

@@ -77,8 +77,17 @@ Use the numbers you measured (`docs/load-test-results.md`):
   429 with Retry-After, checked before bcrypt (`login` in `auth.py`). Keyed by IP so nobody can
   lock others out of an account.
 - *Why does the screen look like this?* It follows how fans already read cricket: a TV score bug
-  for the state of the game, and scorebook tables for detail. Colour only marks events and teams,
-  so a wicket stands out. See "Frontend design" in ARCHITECTURE.md.
+  for the state of the game, and scorecard tables in cards for detail. Colour only marks events,
+  teams and what is live, so a wicket stands out. See "Frontend design" in ARCHITECTURE.md.
+- *How did you make it faster?* Measured first with Lighthouse on a slow phone: fonts were more than
+  half of the first load. Text now uses the phone's own font and only one score font ships; secondary
+  screens load on demand and are fetched in the background when the page is idle (so offline still
+  works); commentary rows are memoised. Score 90 to 98, first load 205 KB to 109 KB. See "Small and
+  fast on a phone" in ARCHITECTURE.md.
+- *Why does code-splitting not break the offline scorecard?* After the page is idle, `warmScreens` in
+  `App.tsx` imports every screen, and the service worker caches built files as they are fetched. An
+  offline test opened the Scorecard tab with the network off: it loaded from the cache and showed
+  the saved card.
 - *Where do the batters' figures in the mini scorecard come from?* The engine adds them to every
   ball (`Innings.crease()` in `cricket/engine.py`); the client never adds anything up.
 - *Where does the live link run?* One container on Render's free plan (a tenth of a CPU core,
