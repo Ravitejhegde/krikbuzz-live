@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { ballSymbol, bucketLabel, dismissal, figures, resultWord, tidyCommentary } from "./format";
+import { ballSymbol, bucketLabel, dismissal, figures, resultWord, stableOrder, tidyCommentary } from "./format";
 import type { Ball } from "./types";
 
 function ball(over: Partial<Ball>): Ball {
@@ -54,5 +54,20 @@ describe("tidyCommentary", () => {
   it("leaves other lines alone", () => {
     expect(tidyCommentary("Rao drives, but straight to cover.", ball({}))).toBe("Rao drives, but straight to cover.");
     expect(tidyCommentary("Shah to Rao", ball({}))).toBe("Shah to Rao");
+  });
+});
+
+describe("stableOrder", () => {
+  it("keeps the batters in place when the strike changes", () => {
+    expect(stableOrder(["Rao", "Bhat"], ["Bhat", "Rao"])).toEqual(["Rao", "Bhat"]);
+  });
+  it("puts a new batter where the one who got out was", () => {
+    expect(stableOrder(["Rao", "Bhat"], ["Shetty", "Bhat"])).toEqual(["Shetty", "Bhat"]);
+    expect(stableOrder(["Rao", "Bhat"], ["Rao", "Shetty"])).toEqual(["Rao", "Shetty"]);
+  });
+  it("starts from the server's order and follows a new innings", () => {
+    expect(stableOrder([], ["Rao", "Bhat"])).toEqual(["Rao", "Bhat"]);
+    expect(stableOrder(["Rao", "Bhat"], ["Pai", "Iyer"])).toEqual(["Pai", "Iyer"]);
+    expect(stableOrder(["Rao", "Bhat"], ["Bhat"])).toEqual(["Bhat"]);
   });
 });

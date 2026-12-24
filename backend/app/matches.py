@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from collections import OrderedDict
 
 import asyncpg
 from fastapi import APIRouter, Depends, Request, Response
@@ -67,7 +68,33 @@ async def balls(match_id: str, request: Request, since: int = 0, limit: int = 50
             "hasMore": next_since < m["last_seq"]}
 
 
-_cards: dict[tuple[str, int], tuple[int, dict]] = {}
+class CardCache:
+    """Scorecards built once per ball and shared by every fan. Only the newest few are kept:
+    the demo plays a new match every quarter of an hour for weeks, and a card per past
+    match would slowly fill the 512 MB the free host gives."""
+
+    def __init__(self, size: int = 8):
+        self.size = size
+        self._items: OrderedDict[tuple[str, int], tuple[int, dict]] = OrderedDict()
+
+    def get(self, key: tuple[str, int], version: int) -> dict | None:
+        hit = self._items.get(key)
+        if hit is None or hit[0] != version:
+            return None
+        self._items.move_to_end(key)
+        return hit[1]
+
+    def put(self, key: tuple[str, int], version: int, card: dict) -> None:
+        self._items[key] = (version, card)
+        self._items.move_to_end(key)
+        while len(self._items) > self.size:
+            self._items.popitem(last=False)
+
+    def __len__(self) -> int:
+        return len(self._items)
+
+
+_cards = CardCache()
 
 
 @router.get("/matches/{match_id}/scorecard")
@@ -75,15 +102,14 @@ async def scorecard(match_id: str, request: Request, response: Response, run: in
     pool: asyncpg.Pool = request.app.state.pool
     m = await get_match(pool, match_id)
     run = run or m["run"]
-    # Fans refresh the card after new balls, so it is computed once per ball
-    # and shared, not once per fan. A CDN may also keep it for a second.
-    cached = _cards.get((match_id, run))
-    if cached and cached[0] == m["last_seq"]:
-        card = cached[1]
-    else:
+    # Fans refresh the card after new balls, so it is computed once per ball and shared,
+    # not once per fan. A finished match never changes, so its card is kept as it is.
+    version = m["last_seq"] if run == m["run"] else -1
+    card = _cards.get((match_id, run), version)
+    if card is None:
         rows = await pool.fetch("select data from balls where match_id = $1 and run = $2 order by seq", match_id, run)
         card = build_scorecard([r["data"] for r in rows])
-        _cards[(match_id, run)] = (m["last_seq"], card)
+        _cards.put((match_id, run), version, card)
     response.headers["Cache-Control"] = "public, max-age=1"
     summaries = await pool.fetch(
         "select innings, summary, source from innings_summaries where match_id = $1 and run = $2 order by innings",

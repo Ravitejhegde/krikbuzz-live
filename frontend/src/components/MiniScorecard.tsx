@@ -1,4 +1,5 @@
-import { ballSymbol, eventOf, strikeRate } from "../format";
+import { useRef } from "react";
+import { ballSymbol, eventOf, stableOrder, strikeRate } from "../format";
 import type { MatchView } from "../live/matchStore";
 import type { Ball, Crease } from "../types";
 
@@ -6,9 +7,12 @@ import type { Ball, Crease } from "../types";
 export function MiniScorecard({ view }: { view: MatchView }) {
   const st = view.state;
   const crease: Crease | undefined = st?.crease ?? view.balls[view.balls.length - 1]?.crease;
+  const order = useRef<string[]>([]);
   if (!st) return <section className="module mini" aria-busy="true"><div className="sk sk-block" /></section>;
   if (!crease || st.status === "finished") return null;
   const between = st.status === "innings_break";
+  order.current = stableOrder(order.current, crease.batters.map((b) => b.name));
+  const batters = [...crease.batters].sort((a, b) => order.current.indexOf(a.name) - order.current.indexOf(b.name));
   return (
     <section className="module mini" aria-label="At the crease">
       <table className="grid">
@@ -23,7 +27,7 @@ export function MiniScorecard({ view }: { view: MatchView }) {
           </tr>
         </thead>
         <tbody>
-          {crease.batters.map((b) => (
+          {batters.map((b) => (
             <tr key={b.name}>
               <th scope="row" className="name">
                 {b.name}
@@ -85,7 +89,8 @@ function economy(overs: string, runs: number) {
 /** The last few overs as scorers write them, newest on the right. */
 function Recent({ balls, innings }: { balls: Ball[]; innings: number }) {
   const inn = balls.filter((b) => b.innings === innings);
-  if (!inn.length) return null;
+  // The row is there before any ball of the innings, so the cards below never jump down.
+  if (!inn.length) return <div className="recent"><span className="micro">Recent</span></div>;
   const lastOver = inn[inn.length - 1].over;
   const shown = inn.filter((b) => b.over >= lastOver - 2);
   const overs: Ball[][] = [];

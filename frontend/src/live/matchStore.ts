@@ -12,7 +12,7 @@
  */
 import { useSyncExternalStore } from "react";
 import { api } from "../api";
-import type { Ball, ChatMessage, ConnState, InningsSummary, MatchState } from "../types";
+import type { Ball, ChatMessage, ConnState, InningsSummary, MatchState, Scorecard } from "../types";
 import { backoffMs, checkBall } from "./ballChecker";
 
 const MAX_BALLS = 400;
@@ -132,15 +132,21 @@ export class MatchStore {
 
   private async loadRecent() {
     try {
-      const m = await api<{ match: { lastSeq: number; run: number; state: MatchState } }>(`/api/matches/${this.view.matchId}`);
+      const id = this.view.matchId;
+      // The scorecard needs nothing from the other two requests, so it is asked for at the same time.
+      const cardReq = api<Scorecard>(`/api/matches/${id}/scorecard`).catch(() => null);
+      const m = await api<{ match: { lastSeq: number; run: number; state: MatchState } }>(`/api/matches/${id}`);
       const since = Math.max(0, m.match.lastSeq - 150);
-      const page = await api<{ balls: Ball[] }>(`/api/matches/${this.view.matchId}/balls?since=${since}&limit=200`);
+      const page = await api<{ balls: Ball[] }>(`/api/matches/${id}/balls?since=${since}&limit=200`);
       const run = m.match.run;
       const balls = page.balls.filter((b) => b.run === run);
-      const card = await api<{ summaries: InningsSummary[] }>(`/api/matches/${this.view.matchId}/scorecard`).catch(() => null);
+      const card = await cardReq;
+      const fresh = card && card.run === run ? card : null;
+      // Kept for offline use, even by a fan who never opened the Scorecard screen.
+      if (fresh) saveCard(id, fresh);
       this.set({
         state: m.match.state, balls, lastSeq: page.balls.length ? page.balls[page.balls.length - 1].seq : m.match.lastSeq,
-        summaries: card?.summaries ?? [], loaded: true, savedAt: null,
+        summaries: fresh?.summaries ?? [], loaded: true, savedAt: null,
       });
       this.save();
     } catch {
@@ -537,6 +543,17 @@ export function getMatchStore(matchId: string): MatchStore {
     store.start();
   }
   return stores.get(matchId)!;
+}
+
+/** Where the last scorecard is kept for offline use. The Scorecard screen reads and refreshes it. */
+export const cardKey = (matchId: string) => `krikbuzz.card.${matchId}`;
+
+export function saveCard(matchId: string, card: Scorecard) {
+  try {
+    localStorage.setItem(cardKey(matchId), JSON.stringify({ card, at: Date.now() }));
+  } catch {
+    /* storage full or blocked: the card still shows, it just is not kept */
+  }
 }
 
 export function useMatch(store: MatchStore): MatchView {

@@ -1,11 +1,8 @@
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-// Fonts ship with the app (no font CDN), so text renders the same offline.
-import "@fontsource/barlow/400.css";
-import "@fontsource/barlow/600.css";
-import "@fontsource/barlow/700.css";
-import "@fontsource/barlow-condensed/600.css";
-import "@fontsource/barlow-condensed/700.css";
+// Text uses the phone's own font (nothing to download). One condensed face ships with
+// the app for scores, so numbers look the same everywhere, offline too.
+import "@fontsource/barlow-condensed/latin-700.css";
 import { App } from "./App";
 import "./styles.css";
 

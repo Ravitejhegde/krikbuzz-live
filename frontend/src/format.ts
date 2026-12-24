@@ -87,3 +87,17 @@ export const scoreLine = (s: { runs: number; wickets: number; overs: string }) =
 export function isFirstInnings(st: MatchState | null) {
   return !st || st.innings === 1;
 }
+
+/**
+ * The two batters in a fixed order: whoever came in first stays on top and a new batter takes
+ * the place of the one who got out, so the rows do not swap every time the strike changes.
+ */
+export function stableOrder(prev: string[], names: string[]): string[] {
+  const incoming = names.filter((n) => !prev.includes(n));
+  const out: string[] = [];
+  for (const n of prev) {
+    if (names.includes(n)) out.push(n);
+    else if (incoming.length) out.push(incoming.shift()!);
+  }
+  return [...out, ...incoming];
+}

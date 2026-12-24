@@ -1,7 +1,7 @@
 // Krikbuzz Live service worker: the app opens offline and shows the saved scorecard.
 // Live data (API and WebSocket) always goes to the network; the app keeps its
 // own saved copy of the last score in localStorage for when that fails.
-const CACHE = "krikbuzz-shell-v3";
+const CACHE = "krikbuzz-shell-v4";
 const SHELL = ["/", "/manifest.webmanifest", "/icon.svg", "/icon-192.png"];
 
 self.addEventListener("install", (event) => {
