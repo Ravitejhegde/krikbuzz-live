@@ -77,10 +77,7 @@ export function ChatPanel({ view, store }: { view: MatchView; store: MatchStore 
       <div className="chat-list" ref={list} onScroll={onScroll} aria-live="polite" aria-relevant="additions" tabIndex={0}
            aria-label="Fan chat messages">
         {view.chat.length === 0 && own.length === 0 && (
-          <div className="empty">
-            <p className="strong">No messages yet</p>
-            <p>Messages appear in step with your score, so chat never spoils a wicket.</p>
-          </div>
+          <p className="empty">No messages yet</p>
         )}
         {view.chat.map((m) => {
           const mine = me?.id === m.userId;
@@ -122,7 +119,6 @@ export function ChatPanel({ view, store }: { view: MatchView; store: MatchStore 
             {wait ? <span className="wait">{wait}s</span> : <IconSend size={18} />}
           </button>
         </form>
-        <p className="composer-note">5 messages per 10 seconds · AI checks messages for abuse</p>
       </div>
     </div>
   );

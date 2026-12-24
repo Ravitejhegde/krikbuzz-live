@@ -87,7 +87,7 @@ export function AppMenu({ matchId }: { matchId: string }) {
           <div className="menu-section">
             <div className="menu-label">Match</div>
             <a className={`menu-link ${matchId === "demo" ? "is-on" : ""}`} href="/">Live demo match</a>
-            <a className={`menu-link ${matchId === "manual" ? "is-on" : ""}`} href="/?match=manual">Practice match (admin-paced)</a>
+            <a className={`menu-link ${matchId === "manual" ? "is-on" : ""}`} href="/?match=manual">Practice match</a>
           </div>
           <fieldset className="menu-section">
             <legend className="menu-label">Screen reader reads out</legend>
@@ -107,18 +107,18 @@ export function AppMenu({ matchId }: { matchId: string }) {
               <label className="check-row">
                 <input type="checkbox" checked={p.alerts} disabled={alertBusy} onChange={toggleAlerts} />
                 <span>
-                  Wicket alerts on this device
-                  <span className="t-3 check-hint">{alertBusy ? "Setting up…" : "Even when the app is closed"}</span>
+                  Wicket alerts
+                  {alertBusy && <span className="t-3 check-hint">Setting up…</span>}
                 </span>
               </label>
             ) : needsHomeScreen() ? (
               <p className="t-3 menu-note">
-                Wicket alerts on iPhone and iPad: tap Share, then Add to Home Screen, and turn them on in the app there.
+                For wicket alerts on iPhone, add Krikbuzz to your Home Screen.
               </p>
             ) : canNotify && (
               <label className="check-row">
                 <input type="checkbox" checked={p.alerts} onChange={toggleAlerts} />
-                Wicket alerts in a background tab
+                Wicket alerts
               </label>
             )}
             {alertError && <p className="form-error" role="alert">{alertError}</p>}

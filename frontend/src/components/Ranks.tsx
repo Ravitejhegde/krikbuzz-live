@@ -58,14 +58,13 @@ export function RanksPanel({ view }: { view: MatchView }) {
               <span className={`pts pts-lg ${last.points ? "pts-won" : ""}`}>+{last.points}</span>
             </section>
           )}
-          <section className="module flush" aria-labelledby="lb-h">
+          <section className="module flush">
             <div className="module-head pad">
-              <h2 className="micro" id="lb-h">Match {view.state?.run ?? ""} leaderboard</h2>
-              <span className="micro">Exact +10 · one off +3</span>
+              <h2 className="title" id="lb-h">Leaderboard</h2>
             </div>
             {error && !rows && <p className="empty">Couldn't load the leaderboard. Retrying.</p>}
             {!rows && !error && <div className="pad"><div className="sk sk-block" /></div>}
-            {rows && rows.length === 0 && <p className="empty">No points yet. Predict the next over to get on the board.</p>}
+            {rows && rows.length === 0 && <p className="empty">No points yet</p>}
             {rows && rows.length > 0 && (
               <table className="grid lb">
                 <caption className="sr-only">Leaderboard</caption>
@@ -106,9 +105,10 @@ export function RanksPanel({ view }: { view: MatchView }) {
         </div>
       )}
       {!auth && (
-        <div className="me-bar me-bar-cta">
-          <span>Predict overs to get on the board.</span>
-          <button type="button" className="btn btn-secondary" onClick={() => requireSignIn("Sign in to see your rank.")}>Sign in</button>
+        <div className="me-bar">
+          <button type="button" className="btn btn-secondary btn-block" onClick={() => requireSignIn("Sign in to see your rank.")}>
+            Sign in to see your rank
+          </button>
         </div>
       )}
     </div>

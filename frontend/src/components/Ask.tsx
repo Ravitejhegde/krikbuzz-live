@@ -79,9 +79,8 @@ export function AskPanel({ view }: { view: MatchView }) {
         <div className="stack">
           {items.length === 0 && (
             <section className="module ask-intro">
-              <h2 className="micro">Ask the match</h2>
-              <p>Runs, wickets, batters, bowlers, overs, the chase. Answers come only from this match's ball-by-ball data.</p>
-              <p className="t-3">If the data can't answer it, you'll be told so instead of a guess.</p>
+              <h2 className="title">Ask about this match</h2>
+              <p>Scores, players, overs, the chase</p>
             </section>
           )}
           {items.map((it) => (
@@ -98,7 +97,7 @@ export function AskPanel({ view }: { view: MatchView }) {
                     <>
                       <p>{it.answer.answer}</p>
                       <p className="qa-src">
-                        <span>{it.answer.refused ? "Not in the match data" : `Ball-by-ball data${it.answer.asOf ? ` · as of ${it.answer.asOf}` : ""}`}</span>
+                        <span>{it.answer.refused ? "Not in the match data" : it.answer.asOf ? `As of ${it.answer.asOf}` : "From the ball-by-ball data"}</span>
                         {"speechSynthesis" in window && (
                           <button type="button" className="btn-text" onClick={() => speak(it.answer!.answer)}>
                             <IconSpeaker size={15} /> Read aloud

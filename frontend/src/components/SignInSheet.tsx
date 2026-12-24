@@ -71,7 +71,7 @@ export function SignInSheet() {
             <IconClose size={18} />
           </button>
         </div>
-        {reason && <p className="dialog-reason">{reason} The match keeps playing behind this.</p>}
+        {reason && <p className="dialog-reason">{reason}</p>}
         <form onSubmit={submit} className="form">
           {mode === "up" && (
             <label className="field"><span>Display name</span>

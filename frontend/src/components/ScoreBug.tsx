@@ -9,13 +9,13 @@ function ConnBadge({ view }: { view: MatchView }) {
   const status = view.state?.status;
   let text = "LIVE";
   let kind = "live";
-  if (view.conn === "connecting") [text, kind] = ["CONNECTING", "wait"];
-  else if (view.conn === "reconnecting") [text, kind] = ["RECONNECTING", "warn"];
-  else if (view.conn === "catching_up") [text, kind] = [`CATCHING UP · ${view.catchingUp}`, "warn"];
-  else if (view.conn === "offline") [text, kind] = ["OFFLINE", "off"];
-  else if (status === "innings_break") [text, kind] = ["INNINGS BREAK", "wait"];
-  else if (status === "finished") [text, kind] = ["RESULT", "wait"];
-  else if (view.conn === "polling") [text, kind] = ["LIVE · SLOW LINK", "live"];
+  if (view.conn === "connecting") [text, kind] = ["Connecting", "wait"];
+  else if (view.conn === "reconnecting") [text, kind] = ["Reconnecting", "warn"];
+  else if (view.conn === "catching_up") [text, kind] = [`Catching up · ${view.catchingUp}`, "warn"];
+  else if (view.conn === "offline") [text, kind] = ["Offline", "off"];
+  else if (status === "innings_break") [text, kind] = ["Innings break", "wait"];
+  else if (status === "finished") [text, kind] = ["Result", "wait"];
+  else if (view.conn === "polling") [text, kind] = ["Live · slow link", "warn"];
   return (
     <span className={`conn conn-${kind}`} role="status" aria-live="polite">
       {kind === "live" && <span className="conn-dot" aria-hidden="true" />}
@@ -49,7 +49,7 @@ function StatusLine({ view }: { view: MatchView }) {
     const w = b.wicket!;
     return (
       <p className="bug-status is-wicket">
-        <span className="wk-chip">WICKET</span>
+        <span className="wk-chip">Wicket</span>
         <span>{w.playerOut} {dismissal(b)}{w.runs != null ? ` ${w.runs} (${w.balls})` : ""}</span>
       </p>
     );
@@ -57,7 +57,7 @@ function StatusLine({ view }: { view: MatchView }) {
   if (view.conn === "offline") {
     return (
       <p className="bug-status is-muted">
-        {view.savedAt ? `Saved score from ${timeAgo(view.savedAt)}` : `No connection · score as of ${st.score.overs} ov`}. Reconnects automatically.
+        {view.savedAt ? `Offline · saved ${timeAgo(view.savedAt)}` : `Offline · score as of ${st.score.overs} ov`}
       </p>
     );
   }
@@ -106,7 +106,7 @@ export function ScoreBug({ view, matchId }: { view: MatchView; matchId: string }
             <span className="brand-word">krikbuzz</span>
           </a>
           <span className="bug-meta">
-            {st ? `T20 · MATCH ${st.run}${matchId === "manual" ? " · PRACTICE" : ""} · SIMULATED` : "\u00a0"}
+            {st ? `T20 · Match ${st.run}${matchId === "manual" ? " · Practice" : ""} · Simulated` : "\u00a0"}
           </span>
           <ConnBadge view={view} />
           <AppMenu matchId={matchId} />
@@ -124,7 +124,7 @@ export function ScoreBug({ view, matchId }: { view: MatchView; matchId: string }
               </div>
               <div className="bug-line">
                 <StatusLine view={view} />
-                {st.status !== "finished" && <Rates s={st.score} />}
+                {st.status === "live" && <Rates s={st.score} />}
               </div>
             </div>
           </>

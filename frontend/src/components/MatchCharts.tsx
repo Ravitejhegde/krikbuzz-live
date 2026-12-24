@@ -80,7 +80,7 @@ function ChartCard({ title, note, children, table }: { title: string; note?: str
   table: ReactNode }) {
   return (
     <section className="module chart-card" aria-label={title}>
-      <div className="module-head"><h3 className="micro">{title}</h3>{note && <span className="micro">{note}</span>}</div>
+      <div className="module-head"><h2 className="title">{title}</h2>{note && <span className="micro">{note}</span>}</div>
       {children}
       <details className="chart-table">
         <summary>Show the numbers</summary>
@@ -268,7 +268,7 @@ export function Partnerships({ inn, all }: { inn: InningsCard; all: InningsCard[
   const most = Math.max(...stands.map((p) => p.runs), 1);
   return (
     <section className="module chart-card" aria-label={`${inn.battingTeam} partnerships`}>
-      <div className="module-head"><h3 className="micro">Partnerships</h3><span className="micro">{inn.battingTeam}</span></div>
+      <div className="module-head"><h2 className="title">Partnerships</h2><span className="micro">{inn.battingTeam}</span></div>
       <ol className="stands">
         {stands.map((p) => {
           const extras = p.runs - p.batters.reduce((n, b) => n + b.runs, 0);
@@ -295,7 +295,7 @@ export function Partnerships({ inn, all }: { inn: InningsCard; all: InningsCard[
           );
         })}
       </ol>
-      <p className="t-3 chart-foot">* not out. Balls faced are in brackets; extras count for the pair.</p>
+      <p className="t-3 chart-foot">* not out</p>
     </section>
   );
 }

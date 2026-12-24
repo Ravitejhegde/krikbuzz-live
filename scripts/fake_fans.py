@@ -845,7 +845,7 @@ async def browser_fans(lab: Lab, chrome: str, personas: dict):
             await ctx.set_offline(True)
             await page.wait_for_timeout(4000)
             badge = (await page.locator(".conn").inner_text()).strip()
-            p.ok(badge == "OFFLINE", f"badge while offline: {badge}")
+            p.ok(badge.upper() == "OFFLINE", f"badge while offline: {badge}")
             await page.wait_for_timeout(36000)
             await ctx.set_offline(False)
             ok = False
@@ -853,7 +853,7 @@ async def browser_fans(lab: Lab, chrome: str, personas: dict):
                 await page.wait_for_timeout(1000)
                 latest = await latest_seq(lab)
                 s = await seqs(page)
-                if s and s[0] >= latest - 1 and (await page.locator(".conn").inner_text()).strip() == "LIVE":
+                if s and s[0] >= latest - 1 and (await page.locator(".conn").inner_text()).strip().upper() == "LIVE":
                     ok = contiguous(s)
                     break
             p.ok(ok, "back online: LIVE again, caught up, no ball missing on screen")
@@ -1165,7 +1165,7 @@ def report(lab: Lab, summary: dict, seconds: float) -> str:
         "# Fake fans test",
         "",
         f"{len([p for p in lab.personas if p.group != 'Global'])} fake fans used the app at the same time for {seconds:.0f} seconds, "
-        (f"spread over {len(lab.urls)} instances that share Redis and Postgres." if len(lab.urls) > 1 else "on one instance.")
+        + (f"spread over {len(lab.urls)} instances that share Redis and Postgres." if len(lab.urls) > 1 else "on one instance.")
         + f" {summary['balls']} balls were bowled in total.",
         "",
         f"**Result: {n_checks - len(fails)} of {n_checks} checks passed" + (f", {len(crashed)} fan script(s) crashed" if crashed else "") + ".**",

@@ -1,17 +1,15 @@
 import { useEffect, useRef, useState } from "react";
 import { api } from "../api";
 import { timeAgo } from "../format";
-import type { MatchView } from "../live/matchStore";
+import { cardKey, saveCard, type MatchView } from "../live/matchStore";
 import { team } from "../teams";
 import type { InningsCard, Scorecard as Card } from "../types";
 import { MatchCharts, Partnerships } from "./MatchCharts";
 
-const SAVE = (id: string) => `krikbuzz.card.${id}`;
-
 function useScorecard(view: MatchView) {
   const [card, setCard] = useState<Card | null>(() => {
     try {
-      const saved = JSON.parse(localStorage.getItem(SAVE(view.matchId)) || "null");
+      const saved = JSON.parse(localStorage.getItem(cardKey(view.matchId)) || "null");
       return saved?.card ?? null;
     } catch {
       return null;
@@ -34,17 +32,13 @@ function useScorecard(view: MatchView) {
           setCard(c);
           setSavedAt(null);
           setError(false);
-          try {
-            localStorage.setItem(SAVE(view.matchId), JSON.stringify({ card: c, at: Date.now() }));
-          } catch {
-            /* ignore */
-          }
+          saveCard(view.matchId, c);
         })
         .catch(() => {
           if (!live) return;
           setError(true);
           try {
-            const saved = JSON.parse(localStorage.getItem(SAVE(view.matchId)) || "null");
+            const saved = JSON.parse(localStorage.getItem(cardKey(view.matchId)) || "null");
             if (saved) setSavedAt(saved.at);
           } catch {
             /* ignore */
@@ -158,7 +152,7 @@ export function ScorecardPanel({ view }: { view: MatchView }) {
     return (
       <div className="scroll">
         <div className="stack">
-          {error ? <p className="empty">Couldn't load the scorecard. Retrying when the connection is back.</p>
+          {error ? <p className="empty">Couldn't load the scorecard. Retrying…</p>
             : <section className="module"><div className="sk sk-block" /><div className="sk sk-block" /></section>}
         </div>
       </div>
@@ -173,7 +167,7 @@ export function ScorecardPanel({ view }: { view: MatchView }) {
   return (
     <div className="scroll" tabIndex={0} role="region" aria-label="Scorecard">
       <div className="stack">
-        {savedAt && <p className="notice notice-quiet">Saved scorecard from {timeAgo(savedAt)}. Live updates resume when you're back online.</p>}
+        {savedAt && <p className="notice notice-quiet">Offline · saved {timeAgo(savedAt)}</p>}
         {card.result && <p className="result-strip">{card.result}</p>}
         <div className="inn-switch" role="group" aria-label="Innings">
           {card.innings.map((i) => (
@@ -187,7 +181,7 @@ export function ScorecardPanel({ view }: { view: MatchView }) {
         {summary && (
           <section className="module sum" aria-labelledby={`sum-${summary.innings}`}>
             <div className="module-head"><span className="micro">Innings summary</span>
-              <span className="micro">{summary.source === "ai" ? "AI · checked" : "From scorecard"}</span></div>
+              {summary.source === "ai" && <abbr className="badge-ai" title="Written by AI, every number checked against the scorecard">AI</abbr>}</div>
             <h2 className="sum-title" id={`sum-${summary.innings}`}>{summary.title}</h2>
             <ol className="sum-list">{summary.highlights.map((h) => <li key={h}>{h}</li>)}</ol>
           </section>

@@ -47,7 +47,7 @@ function LastResult({ p }: { p: Prediction }) {
   return (
     <p className="pred-last">
       <span className="micro">Over {p.over + 1}</span>
-      <span>{p.runsInOver} runs · you picked {bucketLabel(p.bucket)} · {verdict}</span>
+      <span>{p.runsInOver} runs · picked {bucketLabel(p.bucket)}<span className="sr-only">, {verdict}</span></span>
       <span className={`pts ${p.points ? "pts-won" : ""}`}>+{p.points}</span>
     </p>
   );
@@ -99,8 +99,8 @@ export function PredictionCard({ view }: { view: MatchView }) {
   const second = target?.innings === 2 && view.state.innings === 1;
   const head = (
     <div className="module-head">
-      <h2 className="micro">Predict the over</h2>
-      {target && <span className="micro">Over {target.over + 1}{second ? " · 2nd inns" : ""}</span>}
+      <h2 className="title">Predict the over</h2>
+      {target && <span className="micro">Over {target.over + 1}{second ? " · 2nd innings" : ""}</span>}
     </div>
   );
 
@@ -124,7 +124,6 @@ export function PredictionCard({ view }: { view: MatchView }) {
           <span className="pred-check"><IconCheck size={16} /></span>
           <span><strong>{bucketLabel(existing.bucket)} runs</strong> locked in for over {target.over + 1}</span>
         </p>
-        <p className="pred-note">Scored when the over ends.</p>
         {lastScored && <LastResult p={lastScored} />}
       </section>
     );
@@ -134,7 +133,7 @@ export function PredictionCard({ view }: { view: MatchView }) {
     <section className="module pred">
       {head}
       <fieldset className="pred-form" disabled={phase === "saving"}>
-        <legend className="pred-q">Runs in over {target.over + 1}?</legend>
+        <legend className="sr-only">Runs in over {target.over + 1}</legend>
         <div className="seg">
           {BUCKETS.map((b) => (
             <label key={b} className="seg-item">

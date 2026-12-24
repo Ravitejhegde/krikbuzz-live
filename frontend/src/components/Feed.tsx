@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { memo, useEffect, useRef, useState } from "react";
 import { dismissal, eventOf, figures, resultWord, surname, tidyCommentary } from "../format";
 import type { MatchStore, MatchView } from "../live/matchStore";
 import type { Ball, InningsSummary } from "../types";
@@ -9,7 +9,8 @@ import { PredictionCard } from "./PredictionCard";
 
 const PAGE = 60;
 
-function BallRow({ b }: { b: Ball }) {
+// Balls never change once bowled, so a row renders once; a new ball renders only its own row.
+const BallRow = memo(function BallRow({ b }: { b: Ball }) {
   const e = eventOf(b);
   const marked = e === "four" || e === "six" || e === "wicket";
   const w = b.wicket;
@@ -28,7 +29,7 @@ function BallRow({ b }: { b: Ball }) {
           <p className="c-say">
             {tidyCommentary(b.commentary, b)}
             {b.commentarySource === "ai" && (
-              <abbr className="c-ai" title="Written by AI from the ball data, checked before it is shown">AI</abbr>
+              <abbr className="badge-ai" title="Written by AI from the ball data">AI</abbr>
             )}
           </p>
         )}
@@ -41,9 +42,9 @@ function BallRow({ b }: { b: Ball }) {
       </div>
     </article>
   );
-}
+});
 
-function OverBreak({ b }: { b: Ball }) {
+const OverBreak = memo(function OverBreak({ b }: { b: Ball }) {
   const c = b.crease;
   const t = team(b.score.battingTeam);
   return (
@@ -63,9 +64,9 @@ function OverBreak({ b }: { b: Ball }) {
       )}
     </div>
   );
-}
+});
 
-function InningsEnd({ b, summary }: { b: Ball; summary?: InningsSummary }) {
+const InningsEnd = memo(function InningsEnd({ b, summary }: { b: Ball; summary?: InningsSummary }) {
   return (
     <section className="c-innings" aria-label={`End of innings ${b.innings}`}>
       <div className="c-innings-head">
@@ -75,14 +76,16 @@ function InningsEnd({ b, summary }: { b: Ball; summary?: InningsSummary }) {
       {b.result && <p className="c-result">{b.result}</p>}
       {summary && (
         <>
-          <h3 className="c-sum-title">{summary.title}</h3>
+          <h3 className="c-sum-title">
+            {summary.title}
+            {summary.source === "ai" && <abbr className="badge-ai" title="Written by AI, every number checked against the scorecard">AI</abbr>}
+          </h3>
           <ul className="c-sum">{summary.highlights.map((h) => <li key={h}>{h}</li>)}</ul>
-          <p className="c-sum-src">{summary.source === "ai" ? "AI summary, every number checked against the scorecard" : "Summary from the scorecard"}</p>
         </>
       )}
     </section>
   );
-}
+});
 
 export function Feed({ view, store, withPrediction }: { view: MatchView; store: MatchStore; withPrediction: boolean }) {
   const prefs = usePrefs();
@@ -140,7 +143,7 @@ export function Feed({ view, store, withPrediction }: { view: MatchView; store: 
         )}
         <section className="module commentary" aria-labelledby="commentary-h" ref={list}>
           <div className="module-head">
-            <h2 className="micro" id="commentary-h">Commentary</h2>
+            <h2 className="title" id="commentary-h">Commentary</h2>
             {paused && <span className="micro tone-warn">Paused</span>}
           </div>
           {waiting > 0 && (
@@ -153,7 +156,7 @@ export function Feed({ view, store, withPrediction }: { view: MatchView; store: 
             <p className="empty">{view.state?.status === "innings_break" ? "Innings break. The chase starts soon." : "First ball coming up."}</p>
           )}
           {rows.map((b) => (
-            <div key={b.seq}>
+            <div key={b.seq} className="c-item">
               {b.inningsComplete && <InningsEnd b={b} summary={view.summaries.find((s) => s.innings === b.innings)} />}
               {b.overEnded && !b.inningsComplete && <OverBreak b={b} />}
               <BallRow b={b} />
