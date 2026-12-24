@@ -4,7 +4,13 @@ A real-time cricket match centre. A simulated T20 match bowls a ball every 2.5 s
 Every fan gets every ball within a second, a fan who loses network catches up without missing a
 ball, and the match comes with predictions, a leaderboard, fan chat and "Ask the match".
 
-**Live link:** https://krikbuzz-live-j4r9.onrender.com · **Status page:** https://krikbuzz-live-j4r9.onrender.com/status
+**Live demo:** https://krikbuzz-live-j4r9.onrender.com · **Landing page:** https://ravitejhegde.github.io/krikbuzz-live/ · **Status page:** https://krikbuzz-live-j4r9.onrender.com/status
+
+<p align="center">
+  <a href="https://krikbuzz-live-j4r9.onrender.com"><img src="https://ravitejhegde.github.io/krikbuzz-live/img/live-demo.gif" width="270" alt="The live match on a phone: the score, the last balls and the commentary update as each ball is bowled"></a>
+  &nbsp;
+  <a href="https://krikbuzz-live-j4r9.onrender.com"><img src="https://ravitejhegde.github.io/krikbuzz-live/img/desktop.png" width="560" alt="The app on a laptop: the match on the left, the prediction card and Ask the match on the right"></a>
+</p>
 
 The live demo runs on Render's free plan (see [below](#the-live-demo-one-container-on-renders-free-plan)):
 the first visit after a restart can take about a minute.
