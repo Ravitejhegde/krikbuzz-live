@@ -82,7 +82,11 @@ class LLM:
             r.raise_for_status()
             return r.json()["choices"][0]["message"]["content"] or None
         except Exception as exc:
-            log.warning("llm call for %s failed: %s", feature, str(exc)[:200])
+            # Some errors quote the request header, key and all. Keep the key out of the log.
+            msg = str(exc)
+            if settings.llm_api_key:
+                msg = msg.replace(settings.llm_api_key, "[key]")
+            log.warning("llm call for %s failed: %s", feature, msg[:200])
             try:
                 await self._failed(feature)
             except Exception:

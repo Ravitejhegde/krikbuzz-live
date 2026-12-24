@@ -6,7 +6,7 @@ import httpx
 import pytest
 
 from app import ask, commentary, moderation
-from app.config import settings
+from app.config import Settings, settings
 from app.llm import LLM, parse_json
 
 from .test_engine import play_full_innings
@@ -139,3 +139,28 @@ async def test_ai_moderation_blocks_and_fails_open(ai_on):
     assert down.allowed
     rules_first = await moderation.moderate(fake_llm('{"block": false}'), "you are an idiot")
     assert not rules_first.allowed and rules_first.by == "rules"
+
+
+def test_settings_trim_pasted_llm_values(monkeypatch):
+    # A key pasted into the hosting dashboard with a line break made every AI call fail.
+    monkeypatch.setenv("LLM_API_KEY", "  sk-test-key\n")
+    monkeypatch.setenv("LLM_MODEL", "some/model:free \n")
+    monkeypatch.setenv("LLM_BASE_URL", " https://example.test/api/v1\n")
+    s = Settings()
+    assert s.llm_api_key == "sk-test-key"
+    assert s.llm_model == "some/model:free"
+    assert s.llm_base_url == "https://example.test/api/v1"
+
+
+async def test_failed_call_never_logs_the_key(ai_on, caplog):
+    llm = LLM(FakePool())
+
+    def handler(request):
+        # The error for a bad header quotes the whole header, key included.
+        raise RuntimeError(f"Illegal header value b'{request.headers['authorization']} '")
+
+    llm.client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    with caplog.at_level("WARNING", logger="krikbuzz.llm"):
+        assert await llm.complete("commentary", "s", "u") is None
+    assert "test-key" not in caplog.text
+    assert "Bearer [key]" in caplog.text

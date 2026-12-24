@@ -15,6 +15,12 @@ def _float(name: str, default: float) -> float:
     return float(os.getenv(name, str(default)))
 
 
+def _text(name: str, default: str = "") -> str:
+    # A value pasted into a hosting dashboard can carry a stray space or line break,
+    # and a key that ends in one makes every request header invalid.
+    return os.getenv(name, default).strip()
+
+
 @dataclass(frozen=True)
 class Settings:
     database_url: str = field(default_factory=lambda: os.getenv(
@@ -68,10 +74,10 @@ class Settings:
     chat_window: float = field(default_factory=lambda: _float("CHAT_WINDOW_SECONDS", 10))
 
     # The LLM: any OpenAI-compatible API (Gemini, Groq, OpenRouter...)
-    llm_base_url: str = field(default_factory=lambda: os.getenv(
+    llm_base_url: str = field(default_factory=lambda: _text(
         "LLM_BASE_URL", "https://generativelanguage.googleapis.com/v1beta/openai"))
-    llm_api_key: str = field(default_factory=lambda: os.getenv("LLM_API_KEY", ""))
-    llm_model: str = field(default_factory=lambda: os.getenv("LLM_MODEL", "gemini-flash-lite-latest"))
+    llm_api_key: str = field(default_factory=lambda: _text("LLM_API_KEY"))
+    llm_model: str = field(default_factory=lambda: _text("LLM_MODEL", "gemini-flash-lite-latest"))
     llm_timeout: float = field(default_factory=lambda: _float("LLM_TIMEOUT_SECONDS", 25))
     # Daily call limits per feature, shared by all instances (kept in Postgres).
     llm_limits: dict = field(default_factory=lambda: {
